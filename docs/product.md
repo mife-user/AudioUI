@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 版本 | 0.2.0 |
-| 状态 | 草案（M2/U1～U25 已验收；RM-020 视频工作台新目标方案待评审） |
+| 状态 | 草案（M2 及 U1～U7、U9、U10～U25 已验收，U8 仅离线核对完成、AC-U-18 未验收；RM-020 视频工作台新目标方案待评审） |
 | 最后更新 | 2026-11-28 |
 | 适用对象 | 产品、开发、设计 |
 | 交互原型 | [`design/style-directions.html`](design/style-directions.html) · [`design/m2-workspace.html`](design/m2-workspace.html)（草稿，不等于最终样式） |

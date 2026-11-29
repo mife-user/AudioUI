@@ -59,5 +59,5 @@ CapCut 的公开资料将脚本、分镜、场景生成、编辑、音频与导�
    - **严格零抄袭与聚焦边界**：不照搬任何外部项目的源码、CLI 命令、专有协议或 3D/游戏渲染引擎路线；AudioUI 专攻视频生成，全部节点协议、帧组件原语（`runtime/video-sdk`）、MCP 自检工具与错误码体系均基于现有 Go + React + FFmpeg 架构从零独立设计。
 2. **生成式节点（Seedance 等）对多上游版本化 DAG 的天然契合**：
    - 火山方舟 Seedance 等异步视频生成模型需要同时接收提示词、`first_frame`、`last_frame`、多张 `reference_image`（保持角色三视图/画风一致）及可选 `reference_audio`/`reference_video`，且每次生成耗时较长、存在“多版本抽卡对比”诉求。
-   - AudioUI 已验收的 v5 多上游 DAG 与按边固定版本模型可直接映射为显式输入槽位（`edgeRole`）与通用 `sourceVersion`：例如将前一镜 `video_gen` 产物的尾帧经 `image` 抽帧端口接入下一镜 `first_frame`，并将每次抽卡成片固化至本地 CAS `artifacts/<sha256>/`，既解决云端临时链接过期问题，又能在纯聊天流难以驾驭的多镜头依赖场景中提供可视化编排优势。
+   - AudioUI 已验收的 v5 多上游 DAG 与按边固定版本模型可直接映射为显式输入槽位（`edgeRole`）与通用 `sourceVersion`：例如将前一镜 `video_gen` 产物的尾帧经显式 `image`（`extract_frame`）抽帧节点提取固化后，连入下一镜 `video_gen` 的 `first_frame` 槽位，并将每次抽卡成片流式固化至本地 CAS `artifacts/<sha256>/`，既解决云端临时链接过期问题，又能在纯聊天流难以驾驭的多镜头依赖场景中提供可视化编排优势。
 3. **下一步评审落点**：具体阶段拆解（`V1～V4`）、端口契约与待定选型见 [混合视频生成工作台方案](../plans/active/video-generation-workbench-plan.md)。

@@ -185,12 +185,12 @@ U9 的开发专用 fixture 入口为 Vite 开发模式 `?fixture=u9`，使用内
 
 | 用例 | Given / When / Then |
 |---|---|
-| AC-V-01 | Given 已配置合法供应商凭据的 `video_gen` 节点（Seedance 文生视频或图生视频），When 用户提交生成任务并完成轮询（或运行中点击取消），Then Go 后端按任务状态机推进、流式下载成片并通过 `ffprobe` 校验后固化至本地 CAS `artifacts/<sha256>/`；云端临时链接过期后本地节点仍可离线播放与参与合成。 |
-| AC-V-02 | Given `video_gen` 节点同时连接 `first_frame`、`last_frame`（含从上一镜视频端口提取的尾帧）或有序多条 `reference_image`，When 参数不兼容（如首尾帧未设合法自适应比例）或全部输入合规时启动运行，Then 不兼容组合在提交远端 API 前被明确拦截，合规任务按角色槽位准确组装载荷并保留版本锁定。 |
+| AC-V-01 | Given 已配置合法供应商凭据的 `video_gen` 节点（Seedance 文生视频或图生视频），When 用户提交生成任务并完成轮询（或运行中点击取消），Then Go 后端按任务状态机推进、通过流式 `MediaArtifactStore` 下载成片并经 `ffprobe` 校验后固化至本地 CAS `artifacts/<sha256>/` 与 `video_asset@1` Manifest；云端临时链接过期后本地节点仍可离线播放与参与合成。 |
+| AC-V-02 | Given `video_gen` 节点同时连接 `first_frame`、`last_frame`（含从上一镜 `video_gen` 经显式 `image` `extract_frame` 节点提取并固化的尾帧）或有序多条 `reference_image`，When 参数不兼容（如首尾帧未设合法自适应比例）或全部输入合规时启动运行，Then 不兼容组合在提交远端 API 前被明确拦截，合规任务按 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 槽位准确组装载荷并保留版本锁定。 |
 | AC-V-03 | Given 存在处于 `queued`/`running`/`downloading` 的远程视频任务，When 应用关闭并重启，或已有输出的 `video_gen` 节点重新抽卡产生 v2，Then 重启后可恢复轮询或标记明确中断且不丢失已关联记录；重新抽卡追加不可变新版本而不静默改变已有下游边绑定的 `sourceVersion`。 |
-| AC-V-04 | Given 含付费 `video_gen` 节点的有向无环图，When 上游提示词、图片或音频产生新版本或用户点击运行，Then 运行前明确呈现目标模型与时长参数，且上游变更绝不自动级联重跑付费生成节点。 |
-| AC-V-05 | Given `audio` 节点输入旁白文本或导入本地音频文件，When 执行配音/对齐处理，Then 产出不可变音频 CAS 产物、`timing@1`（含精确 `durationMs` 与逐句/逐词毫秒起止时间戳）及有效 `.srt` 字幕文件。 |
-| AC-V-06 | Given 相同输入资产版本与固定 `seed` 的 `video_compose` 合成工程，When 两次请求渲染同一帧号 `frame`，Then 输出像素帧完全一致；合成代码尝试发起外部网络请求或读取未授权路径时被沙箱拒绝。 |
+| AC-V-04 | Given 含付费 `video_gen` 或 V4 `image_gen` 节点的有向无环图，When 上游提示词、图片或音频产生新版本或用户点击运行，Then 供应商凭据以 Windows DPAPI 加密存于 `<exe>/data/secrets.dpapi` 且绝不写入 `project.json` 或日志，运行前明确呈现目标模型与时长/分辨率参数，且上游变更绝不自动级联重跑付费生成节点。 |
+| AC-V-05 | Given `audio` 节点输入旁白文本或导入本地音频文件，When 执行配音/对齐处理，Then 产出不可变音频 CAS 产物、`audio_bundle@1` Manifest、`timing@1`（含精确 `durationMs` 与逐句/逐词毫秒起止时间戳）及有效 `.srt` 字幕文件。 |
+| AC-V-06 | Given 无系统 Node.js 环境下相同输入资产版本与固定 `seed` 的 `video_compose` 合成工程，When 经 Go 内嵌 `esbuild` 离线构建后两次请求渲染同一帧号 `frame`，Then 输出像素帧完全一致；合成代码尝试发起外部网络请求或读取未授权路径时被沙箱拒绝。 |
 | AC-V-07 | Given 故意包含文字溢出、安全区越界、低对比度文本、Seedance 素材时长短于片段时长或音轨峰值削波的 `video_compose` 工程，When 调用 `verify_video_composition`，Then 工具返回包含对应稳定错误码、`severity=blocker` 及帧号/元素定位的结构化诊断 JSON。 |
 | AC-V-08 | Given `video_compose` 节点运行本地 Agent，When Agent 在单次运行内调用质检工具发现并修复全部 `blocker` 后提交 `reply(kind="video_composition")`（或仍留有 `blocker` 时强行提交），Then 含 `blocker` 的提交被服务端门禁拒绝，零 `blocker` 的合法合成工程写入不可变产物版本。 |
 | AC-V-09 | Given 通过质检门禁的 `video_compose` 节点及其授权的音视频 CAS 资产，When 用户在工作台点击一键导出完整成片，Then 经离屏渲染与 FFmpeg 混流编码输出 `1080p` 标准 H.264 + AAC MP4 成片（及可选 `.srt`），本地播放器可正常播放且音画同步。 |

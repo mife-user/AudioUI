@@ -22,6 +22,7 @@ build/ios/gen/
 /logs/
 /webview2/
 /mailbox/
+/tools/
 
 # Frontend
 node_modules/
@@ -46,3 +47,5 @@ desktop.ini
 .env
 .env.*
 !.env.example
+secrets.*
+*credentials*

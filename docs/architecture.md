@@ -9,20 +9,20 @@
 > **状态**：草案（用户已确认 5 项核心架构方向，细则待评审）。当前仓库代码仍处于 M2/U25/Q-3 基线；以下多模态模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 ```text
-presentation  React 画布（新增 image / audio / video_gen / video_compose / storyboard 节点视图）
+presentation  React 画布（新增 image / image_gen / audio / video_gen / video_compose / storyboard 节点视图）
               + 受控离屏帧渲染视图（加载 <exe>/runtime/video-sdk）
       ↓
 handler       project / workflow / run / mediagen / compose / media
       ↓
-service       workflow（v6 edgeRole + sourceVersion + ExpandStoryboardSubgraph）
-              mediagen（异步媒体任务状态机、重启恢复、CAS 流式固化）
-              compose（合成工程校验、自检报告复验、一键导出 MP4 编排）
+service       workflow（v6 edgeRole + sourceVersion + 多槽位唯一键 + ExpandStoryboardSubgraph）
+              mediagen（异步媒体任务状态机、重启恢复、流式 MediaArtifactStore 固化）
+              compose（Go 内嵌 esbuild 离线编译 TSX、自检报告复验、一键导出 MP4 编排）
       ↓
 domain        新增 VideoProvider / ImageProvider / AudioAligner / ComposeVerifier 端口
       ↑
-infra         mediagen/seedance（火山方舟 Ark 异步视频适配）
-              ffmpeg（独立子进程 ffmpeg/ffprobe 抽帧、ebur128 响度审计、混流与 H.264 编码）
-              media/{edgetts,aligner} · agent/mcp（扩展只读质检工具）
+infra         mediagen/seedance（火山方舟 Ark 异步视频适配 + DPAPI 凭据）
+              ffmpeg（<exe>/tools/ffmpeg 独立子进程 ffmpeg/ffprobe 抽帧、ebur128 响度审计、混流与 H.264 编码）
+              media/{edgetts,aligner} · agent/mcp（扩展只读质检工具、read_artifact 拒读二进制）
 ```
 
 ## U15/U16 多上游无环图运行与版本引用（U15、U16 已验收）
