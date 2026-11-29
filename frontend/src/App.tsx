@@ -36,6 +36,7 @@ function App() {
   const selectedRun = useRunStore((store) => selectedRunId ? store.runs[selectedRunId] : undefined)
   const [env, setEnv] = useState<EnvironmentDTO | null>(null)
   const [logs, setLogs] = useState<LogEntryDTO[]>([])
+  const logsRequestInFlight = useRef(false)
   const [systemOpen, setSystemOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [consoleCollapsed, setConsoleCollapsed] = useState(true)
@@ -59,6 +60,8 @@ function App() {
   }, [])
 
   const loadLogs = useCallback(async () => {
+    if (logsRequestInFlight.current) return
+    logsRequestInFlight.current = true
     setLogsLoading(true)
     try {
       setLogs(await fetchRecentLogs(150))
@@ -66,6 +69,7 @@ function App() {
     } catch (err) {
       setLogError(`读取日志失败：${messageOf(err)}`)
     } finally {
+      logsRequestInFlight.current = false
       setLogsLoading(false)
     }
   }, [])
