@@ -9,7 +9,7 @@
 | 关联 | [PRD](../../prd.md)（RM-020）、[路线图](../../dev/roadmap.md)、[ADR-032](../../decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)、[架构](../../architecture.md)、[Agent 协议](../../agent-protocol.md)、[验收标准](../../acceptance.md)、[AI 视频调研](../../dev/ai-video-workflow-research.md) |
 
 > **范围与历史事实边界**：
-> 1. 本文档保留 M0、M1、M2（本地脚本闭环）、U1～U7 / U9 / U10～U25（v5 显式边 DAG、按边版本锁定、箭头重连等；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及代码质量专项 Q-0～Q-3 的全部既有实现与用户验收事实，**不回改历史验收结论**。
+> 1. 本文档保留 M0、M1、M2（本地脚本闭环）、U1～U7 / U9 / U10～U25（v5 显式边 DAG、按边版本锁定、箭头重连等；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及代码质量专项 Q-0～Q-7（全部已通过用户验收，前置专项出口已完成）的全部既有实现与用户验收事实，**不回改历史验收结论**。
 > 2. 本文档所规划的多模态节点、异步视频生成端口、帧驱动合成运行时、质检闭环 MCP 工具与 FFmpeg 导出管线**当前均尚未实现代码**。
 > 3. 本方案专攻视频生成与工作台内一键直出完整成片 MP4，完全基于 AudioUI 自身 Go + Web + FFmpeg 技术栈从零独立设计，**不引入 3D/游戏引擎，不复用任何外部闭源或专有引擎代码、CLI 命令或协议字段**。
 
@@ -55,8 +55,11 @@
 
 在 `project.json` v5 的基础上演进为 v6（开发期按既有策略直接演进，不提供旧开发数据迁移）：
 
-1. **通用版本锁定 `sourceVersion` 与单版本 Manifest**：将 v5 仅用于 Script 的 `scriptVersion` 泛化为通用 `sourceVersion`（`0` 表示尚未绑定，正整数引用上游节点的不可变产物版本号）。上游重新抽卡或重生成新版本时，已有下游边仍锁定原版本，防止静默破坏已调试好的成片或分镜。当 `audio`、`video_gen`、`image`、`image_gen`、`video_compose` 单次运行产出多份关联文件时，版本号固定绑定到一份轻量 JSON Manifest Artifact（如 `video_asset@1`、`audio_bundle@1`、`image_asset@1`、`video_composition@1`），由 Manifest 聚合引用各二进制媒体 CAS、缩略图、`timing@1` 与 `.srt` 的 `sha256:...` ID。
-2. **多槽位边唯一键与 `Connect` / `ReconnectTarget` 扩展**：保持画布「自由连接、禁止成环」的 U14～U16 拓扑原则，并将 v5 的 `(sourceNodeId, targetNodeId)` 单边唯一约束扩展为 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)`（允许同对节点按不同目标槽位建立合法边，既有文本节点沿用 `"default"` 单槽位）。`Connect` 与 `ReconnectTarget` 显式携带 `sourcePort` 与 `edgeRole`；多模态节点在前端画布呈现具名槽位输入 Handle。
+1. **通用版本锁定 `sourceVersion`、多模态 `assetVersions` 与单版本 Manifest**：
+   - **边字段（已确认，2026-11-28）**：`Edge` 在保留 `id`、`sourceNodeId`、`targetNodeId`、`kind` 的基础上采用 `sourcePort`（默认 `"default"`）、`edgeRole`（默认 `"default"`）与通用 `sourceVersion`（`0` 表示尚未绑定，正整数引用上游节点的不可变产物版本号）。上游重新抽卡或重生成新版本时，已有下游边仍锁定原版本，防止静默破坏已调试好的成片或分镜。
+   - **节点产物版本字段（已确认，2026-11-28）**：新增多模态节点（`storyboard`、`image`、`image_gen`、`audio`、`video_gen`、`video_compose`）统一采用通用 `assetVersions`（记录递增版本号 `n`、轻量 JSON Manifest `artifactId` 与关联 `runId`/`taskId`）；既有 `Script` 节点保留 `scriptVersions` 兼容现有脚本链路。
+   - **单版本 Manifest 聚合**：当 `audio`、`video_gen`、`image`、`image_gen`、`video_compose` 单次运行产出多份关联文件时，版本号固定绑定到一份轻量 JSON Manifest Artifact（如 `video_asset@1`、`audio_bundle@1`、`image_asset@1`、`video_composition@1`），由 Manifest 聚合引用各二进制媒体 CAS、缩略图、`timing@1` 与 `.srt` 的 `sha256:...` ID。
+2. **多槽位边唯一键与 `Connect` / `ReconnectTarget` 扩展**：保持画布「自由连接、禁止成环」的 U14～U16 拓扑原则，并将 v5 的 `(sourceNodeId, targetNodeId)` 单边唯一约束扩展为 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)`（允许同对节点按不同目标槽位建立合法边，既有文本节点沿用 `sourcePort="default"`、`edgeRole="default"`）。`Connect` 与 `ReconnectTarget` 显式携带 `sourcePort` 与 `edgeRole`；多模态节点在前端画布呈现具名槽位输入 Handle。
 
 | `edgeRole` | 典型来源节点 | 目标节点 | 语义与运行时校验规则 |
 |---|---|---|---|
@@ -149,7 +152,7 @@
 
 ## 4. 分阶段实施路线（V1 ～ V4，按依赖与优先级推进）
 
-> **与现有代码质量专项（Q-0～Q-7）的衔接**：Q-0～Q-3 已验收完成；Q-4（RPC 边界）与 Q-5/Q-6（前端画布与桥接拆分）建议作为进入各对应视频阶段前的前置整理（或与 V1 前后端边界同步收口），避免在未拆分的巨型组件中叠加媒体状态机。
+> **与现有代码质量专项（Q-0～Q-7）的衔接**：Q-0～Q-7 均已验收通过且专项出口已完成；进入对应 `V1` 后端/前端视频模块前的前置整理门禁均已满足，`V1-1` 已具备开工条件。
 
 | 阶段 | 等级 | 目标与核心范围 | 涉及模块与关键交付物 | 出口验证与对应 AC |
 |---|---|---|---|---|
@@ -162,10 +165,10 @@
 
 | 任务卡 | 阶段 | 关联需求 | 前置依赖 | 涉及模块 / 目录 | 核心交付内容 | 对应验收 |
 |---|---|---|---|---|---|---|
-| `V1-1` | V1 | `F-19` | `Q-4` | `internal/domain/entity`、`internal/service/workflow`、`internal/infra/persistence` | 工程格式 v6 多模态图模型（`edgeRole`、`sourceVersion`、`(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 唯一键、`Connect`/`ReconnectTarget` 槽位、新节点类型校验与快照测试） | `AC-V-02`、`AC-V-03` |
+| `V1-1` | V1 | `F-19` | `Q-4`（已完成） | `internal/domain/entity`、`internal/service/workflow`、`internal/infra/persistence` | 工程格式 v6 多模态图模型（`edgeRole`、`sourceVersion`、`(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 唯一键、`Connect`/`ReconnectTarget` 槽位、新节点类型校验与快照测试） | `AC-V-02`、`AC-V-03` |
 | `V1-2` | V1 | `F-19` | `V1-1` | `internal/infra/persistence`、`internal/infra/ffmpeg`、`internal/infra/paths`、`internal/app/selfcheck.go` | 流式 `MediaArtifactStore`、`meta.json` 索引、`<exe>/tools/ffmpeg` 子进程探测/抽帧封装、`RunGuard` 拒绝读取 `tools/` 与凭据文件及 `--self-check` 扩展 | `AC-V-01`、`AC-V-02` |
 | `V1-3` | V1 | `F-19` | `V1-1`、`V1-2` | `internal/domain/port`、`internal/service/mediagen`、`internal/infra/mediagen/seedance`、`internal/handler` | `VideoProvider` 端口、异步任务状态机与重启恢复、火山方舟 Seedance 文/首帧/首尾帧/多参考图适配与 Windows DPAPI 凭据加密（`secrets.dpapi`） | `AC-V-01～04` |
-| `V1-4` | V1 | `F-19` | `Q-5`、`Q-6`、`V1-3` | `frontend/src/canvas/`、`frontend/src/api/`、`frontend/src/stores/` | 前端多模态具名槽位 Handle 连线/箭头重连适配、`image`（本地导入 + 视频抽尾帧快捷建链）与 `video_gen` 节点卡片（内嵌播放器、多版本抽卡切换、费用参数确认） | `AC-V-01～04` |
+| `V1-4` | V1 | `F-19` | `Q-5`、`Q-6`（均已完成）、`V1-3` | `frontend/src/canvas/`、`frontend/src/api/`、`frontend/src/stores/` | 前端多模态具名槽位 Handle 连线/箭头重连适配、`image`（本地导入 + 视频抽尾帧快捷建链）与 `video_gen` 节点卡片（内嵌播放器、多版本抽卡切换、费用参数确认） | `AC-V-01～04` |
 | `V2-1` | V2 | `F-20` | `V1-2` | `internal/domain/valueobject`、`internal/service/media`、`internal/infra/media/edgetts` | `audio` 节点领域契约、`audio_bundle@1` / `timing@1` Schema 与 `edge-tts`/云端 TTS/本地音频导入及参数校验 | `AC-V-05` |
 | `V2-2` | V2 | `F-20` | `V2-1` | `internal/infra/media/aligner`、`frontend/src/canvas/` | 语音识别/强制对齐器（逐句/逐词毫秒时间戳 + `.srt` 生成 + 可选节拍点）与前端 `audio` 卡片试听/时间轴预览 | `AC-V-05` |
 | `V3-0` | V3 | `F-21` | `V1-2` | `internal/app/`、`internal/infra/renderer/` | **离屏 WebView2 隔离与逐帧确定性技术探针**：验证共享 `WebviewUserDataPath` 下离屏视图外网阻断（CSP + 受控资产协议）与 `<video>` 精确 Seek 截帧一致性 | `AC-V-06` |
@@ -195,4 +198,4 @@
 | **云端 API 费用误触发与凭据安全** | 远端 `video_gen`/`image_gen` 节点不参与上游自动级联重跑；运行前弹窗或卡片内明示模型型号、分辨率与时长；限制单次运行并发与显式取消。API Key 使用 Windows DPAPI 加密存放在 `<exe>/data/secrets.dpapi`（不写 `AppData`、不落 `project.json`/日志，纳入 `.gitignore`）。 |
 | **生成式代码与工具执行安全** | `video_compose` 产物代码经 Go 内嵌 `esbuild` 编译后仅在禁用网络外连、无本地凭据访问权的受控离屏视图中运行；`RunGuard` 硬拒绝 Agent 访问 `<exe>/tools/` 与 `data/secrets.*`；后端 FFmpeg 仅读取冻结快照授权的 CAS 路径，严格防止路径穿越。 |
 | **FFmpeg 分发与许可证** | 通过独立的 `<exe>/tools/ffmpeg/ffmpeg.exe` / `ffprobe.exe` 子进程以 CLI 方式调用，不静态链接进 MIT 协议主 Go 程序，并在随包文档中保留对应声明。 |
-| **待用户评审细则（进入 V1 前）** | 1. 工程格式 v6 的 `edgeRole`、`sourceVersion` 与 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 持久化精确字段；<br>2. 火山方舟 Seedance 模型版本列表与默认参数白名单（时长、分辨率、比例约束）；<br>3. 语音时间戳对齐工具在本地离线模型（如 Whisper.cpp）与云端对齐接口之间的默认选型；<br>4. `V3-0` 离屏 WebView2 外网隔离与 `<video>` 精确 Seek 截帧实测结果。 |
+| **待用户评审细则（进入 V1 前）** | 1. **已确认（2026-11-28）**：工程格式 v6 的 `Edge` 采用 `sourcePort + edgeRole + sourceVersion`（默认 `"default"`）与 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 唯一键；新增多模态节点采用通用 `assetVersions`，既有 `Script` 节点保留 `scriptVersions`（`V1-1` 已具备开工准入条件）；<br>2. 火山方舟 Seedance 模型版本列表与默认参数白名单（时长、分辨率、比例约束，进入 `V1-3` 前确认）；<br>3. 语音时间戳对齐工具在本地离线模型（如 Whisper.cpp）与云端对齐接口之间的默认选型；<br>4. `V3-0` 离屏 WebView2 外网隔离与 `<video>` 精确 Seek 截帧实测结果。 |

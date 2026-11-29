@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { OutputKind, PendingStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { Node, PendingDetail, PendingSummary } from '../../bindings/audio-ui/internal/domain/entity'
+import { errorMessage } from '../api/errors'
 
 type PendingSurface = 'console' | 'node' | null
 
@@ -38,13 +39,6 @@ type Options = {
   onApplyPending: (id: string, force: boolean, projectId: string) => Promise<void>
   onDiscardPending: (id: string, projectId: string) => Promise<void>
   onRefreshWorkspace: () => Promise<void>
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
-  if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message)
-  return String(error)
 }
 
 function isPendingHashConflict(message: string): boolean {
@@ -141,7 +135,7 @@ export function usePendingController({
       setPendingDetail(detail)
     } catch (failure) {
       if (generation !== pendingGeneration.current || currentProjectId.current !== ownerProjectId) return
-      setPendingLoadError(messageOf(failure))
+      setPendingLoadError(errorMessage(failure))
     } finally {
       if (generation === pendingGeneration.current && currentProjectId.current === ownerProjectId) setPendingLoading(false)
     }
@@ -168,12 +162,12 @@ export function usePendingController({
         await onRefreshWorkspace()
       } catch (failure) {
         if (currentProjectId.current === ownerProjectId) {
-          setPendingSyncError(`操作已成功，但工程状态同步失败：${messageOf(failure)}`)
+          setPendingSyncError(`操作已成功，但工程状态同步失败：${errorMessage(failure)}`)
         }
       }
     } catch (failure) {
       if (currentProjectId.current !== ownerProjectId) return
-      const message = messageOf(failure)
+      const message = errorMessage(failure)
       if (action === 'apply' && !force && !isBoundScriptPending && isPendingHashConflict(message)) {
         setForceConfirmationId(id)
         setPendingActionError('')
@@ -196,7 +190,7 @@ export function usePendingController({
       await onRefreshWorkspace()
       if (currentProjectId.current === ownerProjectId) setPendingSyncError('')
     } catch (failure) {
-      if (currentProjectId.current === ownerProjectId) setPendingSyncError(`工程状态同步失败：${messageOf(failure)}`)
+      if (currentProjectId.current === ownerProjectId) setPendingSyncError(`工程状态同步失败：${errorMessage(failure)}`)
     }
   }, [onRefreshWorkspace, projectId])
 

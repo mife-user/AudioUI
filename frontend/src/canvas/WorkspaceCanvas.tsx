@@ -13,12 +13,16 @@ import {
   type NodeChange,
   type NodeMouseHandler,
 } from '@xyflow/react'
-import type { Edge as ProjectEdge, GraphMutationReceipt, Node, NodeParams, RunStartOptions, RunStartResult, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
+import type { GraphMutationReceipt, Node, NodeParams, RunStartOptions, RunStartResult, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
 import { startRun as startRunAPI } from '../api/runs'
 import { graphAPI, type GraphAPI, type TopicCandidateFixture } from './graphApi'
+import { useCanvasNodeLayout } from './useCanvasNodeLayout'
+import { useCanvasMutationSync } from './useCanvasMutationSync'
+import { useCanvasRelations } from './useCanvasRelations'
+import { CanvasEdgeRelationPopover, CanvasDisconnectConfirmation } from './CanvasRelationControls'
+import { useTopicCandidates } from './useTopicCandidates'
 import { allocateNodePosition, NODE_LAYOUT_GAP } from './nodePosition'
-import { COLLAPSED_NODE_HEIGHT, buildFlowEdges, buildFlowModel, inputHandleId, nodeMap, type CanvasFlowNode, type ChildNodeType } from './flowModel'
-import { preserveCanvasNodeViewState } from './nodeState'
+import { buildFlowEdges, buildFlowModel, nodeMap, type CanvasFlowNode, type ChildNodeType } from './flowModel'
 import { type NodeLocator } from '../hooks/runRequests'
 import { CanvasEdge } from './CanvasEdge'
 import { CanvasConnectionLine } from './CanvasConnectionLine'
@@ -38,7 +42,6 @@ const nodeTypes = {
   script: ScriptNode,
 }
 const edgeTypes = { workspace: CanvasEdge }
-const MOVE_DEBOUNCE_MS = 240
 const EMPTY_HANDLE_LAYOUTS: Record<string, string> = {}
 
 function scheduleFrame(callback: FrameRequestCallback): number {
@@ -63,41 +66,6 @@ type Props = {
   workspaceSyncError?: { message: string; retry: () => void }
 }
 
-type PendingSync = {
-  receipt: GraphMutationReceipt
-  label: string
-  focusNodeId?: string
-}
-
-type PendingPosition = {
-  x: number
-  y: number
-}
-
-type PendingLayout = {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-type CandidateReadEntry = {
-  signature: string
-  candidates?: TopicCandidateFixture[]
-  loading: boolean
-  error?: string
-}
-
-type CandidateReadState = {
-  projectId: string
-  entries: Record<string, CandidateReadEntry>
-}
-
-type CandidateReadQuery = {
-  nodeId: string
-  signature: string
-}
-
 type MeasuredHandleState = {
   projectId: string
   byNode: Record<string, string>
@@ -106,21 +74,6 @@ type MeasuredHandleState = {
 type RegisteredFlush = {
   projectId: string
   flush: () => Promise<boolean>
-}
-
-type DisconnectIntent = {
-  projectId: string
-  edgeId: string
-  sourceId: string
-  targetId: string
-}
-
-type RelationPopoverState = {
-  projectId: string
-  edgeId: string
-  x: number
-  y: number
-  returnFocus: Element
 }
 
 type CreateMenuState = {
@@ -135,40 +88,21 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-function sameEdgeIdentity(left: ProjectEdge, right: ProjectEdge): boolean {
-  return left.id === right.id
-    && left.sourceNodeId === right.sourceNodeId
-    && left.targetNodeId === right.targetNodeId
-    && left.kind === right.kind
-    && (left.scriptVersion ?? 0) === (right.scriptVersion ?? 0)
-}
-
-function candidateQueryKey(nodes: Node[] | undefined): string {
-  const queries: CandidateReadQuery[] = []
-  for (const node of nodes ?? []) {
-    if (node.type !== 'topic' || !node.rounds?.length) continue
-    const latest = node.rounds.reduce((current, round) => round.n > current.n ? round : current)
-    if (latest.kind !== 'topics') continue
-    queries.push({
-      nodeId: node.id,
-      signature: JSON.stringify([latest.n, latest.kind, latest.artifactId]),
-    })
-  }
-  queries.sort((a, b) => a.nodeId.localeCompare(b.nodeId))
-  return JSON.stringify(queries)
-}
-
 function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api, candidateFixtures, onStartRun, workspaceSyncError }: Props & { api: GraphAPI }) {
   const projectId = snapshot.project?.id ?? ''
   const graphNodes = snapshot.nodes ?? []
-  const [candidateState, setCandidateState] = useState<CandidateReadState>({ projectId: '', entries: {} })
   const [measuredHandleState, setMeasuredHandleState] = useState<MeasuredHandleState>({ projectId: '', byNode: {} })
-  const candidateStateRef = useRef(candidateState)
-  candidateStateRef.current = candidateState
   const currentProjectId = useRef(projectId)
   currentProjectId.current = projectId
   const snapshotRef = useRef(snapshot)
   snapshotRef.current = snapshot
+  const { candidates: candidateMap, errors: candidateErrors, loading: candidateLoading } = useTopicCandidates({
+    projectId,
+    projectRevision: snapshot.project?.revision ?? 0,
+    nodes: snapshot.nodes ?? undefined,
+    api,
+    fixtures: candidateFixtures,
+  })
   const onNodeHandlesMeasured = useCallback((nodeId: string, layoutKey: string, ownerProjectId: string) => {
     if (!ownerProjectId || currentProjectId.current !== ownerProjectId) return
     setMeasuredHandleState((current) => {
@@ -194,74 +128,58 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   const measuredHandleLayouts = measuredHandleState.projectId === projectId
     ? measuredHandleState.byNode
     : EMPTY_HANDLE_LAYOUTS
-  const topicCandidateQueryKey = useMemo(() => candidateQueryKey(snapshot.nodes ?? undefined), [snapshot.nodes])
-  const topicCandidateQueries = useMemo(() => JSON.parse(topicCandidateQueryKey) as CandidateReadQuery[], [topicCandidateQueryKey])
-  const candidateStateForProject = candidateState.projectId === projectId ? candidateState : null
-  const candidateData = useMemo(() => {
-    if (candidateFixtures !== undefined) return { candidates: candidateFixtures, loading: {} as Record<string, boolean>, errors: {} as Record<string, string> }
-    const candidates: Record<string, TopicCandidateFixture[]> = {}
-    const loading: Record<string, boolean> = {}
-    const errors: Record<string, string> = {}
-    for (const query of topicCandidateQueries) {
-      const entry = candidateStateForProject?.entries[query.nodeId]
-      if (!entry || entry.signature !== query.signature) continue
-      if (entry.candidates !== undefined) candidates[query.nodeId] = entry.candidates
-      if (entry.loading) loading[query.nodeId] = true
-      if (entry.error) errors[query.nodeId] = entry.error
-    }
-    return { candidates, loading, errors }
-  }, [candidateFixtures, candidateStateForProject, topicCandidateQueries])
-  const candidateMap = candidateData.candidates
-  const candidateErrors = candidateData.errors
-  const candidateLoading = candidateData.loading
   const snapshotNodeCount = useRef(snapshot.nodes?.length ?? 0)
   snapshotNodeCount.current = snapshot.nodes?.length ?? 0
   const flow = useReactFlow<CanvasFlowNode>()
   const flowRef = useRef(flow)
   flowRef.current = flow
+  const getFlowNode = useCallback((nodeId: string) => flowRef.current.getNode(nodeId), [])
   const flowRoot = useRef<HTMLDivElement>(null)
-  const moveTimers = useRef(new Map<string, number>())
-  const moveQueues = useRef(new Map<string, Promise<void>>())
-  const layoutSaveQueues = useRef(new Map<string, Promise<void>>())
-  const resizingNodeIds = useRef(new Set<string>())
-  const lastPersistedPositions = useRef(new Map<string, { x: number; y: number }>())
-  const lastPersistedSizes = useRef(new Map<string, { width: number; height: number }>())
-  const pendingPositions = useRef(new Map<string, PendingPosition>())
-  const pendingLayouts = useRef(new Map<string, PendingLayout>())
-  const pendingCollapsed = useRef(new Map<string, boolean>())
-  const collapsingNodes = useRef(new Set<string>())
   const initialFit = useRef({ projectId: '', shouldFit: false, done: false })
   const createRequestId = useRef(0)
   const [nodes, setNodes] = useState<CanvasFlowNode[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [connectSubmitting, setConnectSubmitting] = useState(false)
-  const [scriptVersionSavingEdgeIDs, setScriptVersionSavingEdgeIDs] = useState<Set<string>>(() => new Set())
   const [paramsSaveCount, setParamsSaveCount] = useState(0)
   const [runSubmittingNodeId, setRunSubmittingNodeId] = useState('')
   const [runSubmittingInputNodeIDs, setRunSubmittingInputNodeIDs] = useState<string[]>([])
-  const [pendingSync, setPendingSync] = useState<PendingSync | null>(null)
-  const pendingSyncRef = useRef<PendingSync | null>(null)
-  const lastSyncedRevision = useRef({ projectId, revision: snapshot.project?.revision ?? 0 })
-  const syncMutationRef = useRef<(receipt: GraphMutationReceipt, label: string, focusNodeId?: string) => Promise<boolean>>(async () => false)
-  if (lastSyncedRevision.current.projectId !== projectId) {
-    lastSyncedRevision.current = { projectId, revision: snapshot.project?.revision ?? 0 }
-  } else if ((snapshot.project?.revision ?? 0) > lastSyncedRevision.current.revision) {
-    lastSyncedRevision.current = { projectId, revision: snapshot.project?.revision ?? 0 }
-  }
   const paramsSaveQueue = useRef(Promise.resolve())
   const [pendingFocusNodeId, setPendingFocusNodeId] = useState('')
-  const [confirmIntent, setConfirmIntent] = useState<DisconnectIntent | null>(null)
-  const [relationPopover, setRelationPopover] = useState<RelationPopoverState | null>(null)
-  const [reconnectDropTarget, setReconnectDropTarget] = useState<{ nodeId: string; valid: boolean } | null>(null)
-  const relationPopoverRef = useRef<HTMLDivElement>(null)
-  const relationCloseRef = useRef<HTMLButtonElement>(null)
+  const mutationSync = useCanvasMutationSync({
+    projectId,
+    projectRevision: snapshot.project?.revision ?? 0,
+    currentProjectId,
+    onGraphMutation,
+    setError,
+    setPendingFocusNodeId,
+  })
+  const { pendingSync, pendingSyncRef, syncMutation, retryPendingSync } = mutationSync
   const [createMenu, setCreateMenu] = useState<CreateMenuState | null>(null)
   const createInFlight = useRef(false)
-  const connectInFlight = useRef(false)
-  const scriptVersionInFlight = useRef(new Set<string>())
   const runStartInFlight = useRef(false)
   const runRequestSequence = useRef(0)
+  const mutationBlockedRef = useRef(false)
+  const relations = useCanvasRelations({ projectId, currentProjectId, snapshotRef, flowRoot, api, mutationBlockedRef, runStartInFlight, syncMutation, setError })
+  const {
+    connectSubmitting,
+    scriptVersionSavingEdgeIDs,
+    confirmIntent,
+    relationPopover,
+    reconnectDropTarget,
+    relationPopoverRef,
+    relationCloseRef,
+    confirmCancelRef,
+    openEdgeRelationFromKeyboard,
+    closeEdgeRelation,
+    openConnectionRelation,
+    updateEdgeScriptVersion,
+    handleReconnectHoverTarget,
+    reconnectTarget,
+    submitConnection,
+    requestConnectionEdit,
+    dismissConfirmation,
+    submitConnectionEdit,
+  } = relations
   const promptFlushers = useRef(new Map<string, RegisteredFlush>())
   const topicFlushers = useRef(new Map<string, RegisteredFlush>())
   const hasActiveRun = (snapshot.runs ?? []).some((run) => run.status === 'starting' || run.status === 'running')
@@ -270,12 +188,9 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   globalRunBusyRef.current = globalRunBusy
   const paramsEditingDisabled = busy || connectSubmitting || pendingSync !== null
   const mutationBlocked = paramsEditingDisabled || paramsSaveCount > 0
-  const mutationBlockedRef = useRef(mutationBlocked)
   mutationBlockedRef.current = mutationBlocked
   const runStartBlockedRef = useRef(busy || connectSubmitting || pendingSync !== null)
   runStartBlockedRef.current = busy || connectSubmitting || pendingSync !== null
-  const confirmCancelRef = useRef<HTMLButtonElement>(null)
-  const confirmReturnFocus = useRef<HTMLElement | null>(null)
   const locateNode = useCallback((nodeId: string) => {
     if (currentProjectId.current !== projectId || !flowRef.current.getNode(nodeId)) return false
     setError('')
@@ -285,62 +200,13 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     void flowRef.current.fitView({ nodes: [{ id: nodeId }], padding: 0.35, duration: 180 })
     return true
   }, [onSelectNode, projectId])
-  const openEdgeRelationAt = useCallback((edgeId: string, clientX: number, clientY: number, returnFocus: Element) => {
-    const bounds = flowRoot.current?.getBoundingClientRect()
-    if (!bounds) return
-    const width = 296
-    const height = 190
-    setRelationPopover({
-      projectId,
-      edgeId,
-      x: Math.max(8, Math.min(bounds.width - width - 8, clientX - bounds.left + 8)),
-      y: Math.max(8, Math.min(bounds.height - height - 8, clientY - bounds.top + 8)),
-      returnFocus,
-    })
-  }, [projectId])
-  const openEdgeRelationFromKeyboard = useCallback((edgeId: string, anchor: Element) => {
-    const bounds = anchor.getBoundingClientRect()
-    openEdgeRelationAt(edgeId, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, anchor)
-  }, [openEdgeRelationAt])
-  const closeEdgeRelation = useCallback((returnFocus = false) => {
-    const anchor = relationPopover?.returnFocus as (Element & { focus?: () => void }) | undefined
-    setRelationPopover(null)
-    if (returnFocus && anchor?.focus) scheduleFrame(() => anchor.focus?.())
-  }, [relationPopover])
-
-  useEffect(() => {
-    if (!relationPopover) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !relationPopoverRef.current?.contains(event.target)) closeEdgeRelation()
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [closeEdgeRelation, relationPopover])
-
-  useEffect(() => {
-    if (!relationPopover) return
-    if (relationPopover.projectId !== projectId || !(snapshot.edges ?? []).some((edge) => edge.id === relationPopover.edgeId)) {
-      closeEdgeRelation()
-    }
-  }, [closeEdgeRelation, projectId, relationPopover, snapshot.edges])
-
-  useEffect(() => {
-    if (relationPopover) relationCloseRef.current?.focus()
-  }, [relationPopover])
-
   useEffect(() => onRegisterNodeLocator?.(locateNode), [locateNode, onRegisterNodeLocator])
 
   const flushWorkspaceDrafts = useCallback(async (ownerProjectId: string) => {
     if (currentProjectId.current !== ownerProjectId) throw new Error('PROJECT_CHANGED: 工程已切换，未保存旧工程草稿。')
     if (busy || connectSubmitting) throw new Error('当前工程操作仍在提交，请等待完成后再切换。')
 
-    const retryPendingSync = async () => {
-      const pending = pendingSyncRef.current
-      if (!pending || pending.receipt.projectId !== ownerProjectId) return true
-      return await syncMutationRef.current(pending.receipt, pending.label, pending.focusNodeId)
-    }
-
-    if (!await retryPendingSync()) return false
+    if (!await retryPendingSync(ownerProjectId)) return false
     for (const node of graphNodes) {
       const registry = node.type === 'prompt' ? promptFlushers.current : node.type === 'topic' ? topicFlushers.current : null
       const registered = registry?.get(node.id)
@@ -348,233 +214,13 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       if (!await registered.flush()) return false
     }
     if (currentProjectId.current !== ownerProjectId) return false
-    return await retryPendingSync()
-  }, [busy, connectSubmitting, graphNodes])
+    return await retryPendingSync(ownerProjectId)
+  }, [busy, connectSubmitting, currentProjectId, graphNodes, retryPendingSync])
 
   useEffect(() => onRegisterDraftFlush?.(flushWorkspaceDrafts), [flushWorkspaceDrafts, onRegisterDraftFlush])
 
-  useEffect(() => {
-    if (candidateFixtures !== undefined) {
-      setCandidateState({ projectId, entries: {} })
-      return undefined
-    }
-    let cancelled = false
-    const currentEntries = candidateStateRef.current.projectId === projectId ? candidateStateRef.current.entries : {}
-    const nextEntries: Record<string, CandidateReadEntry> = {}
-    const queriesToRead: CandidateReadQuery[] = []
-    for (const query of topicCandidateQueries) {
-      const previous = currentEntries[query.nodeId]
-      if (previous?.signature === query.signature && previous.candidates !== undefined) {
-        nextEntries[query.nodeId] = previous
-        continue
-      }
-      nextEntries[query.nodeId] = { signature: query.signature, loading: true }
-      queriesToRead.push(query)
-    }
-    setCandidateState({ projectId, entries: nextEntries })
-    for (const query of queriesToRead) {
-      void api.getTopicCandidates(query.nodeId, projectId).then((candidates) => {
-        if (cancelled || currentProjectId.current !== projectId) return
-        setCandidateState((current) => {
-          if (current.projectId !== projectId || current.entries[query.nodeId]?.signature !== query.signature) return current
-          return {
-            ...current,
-            entries: { ...current.entries, [query.nodeId]: { signature: query.signature, candidates, loading: false } },
-          }
-        })
-      }).catch((failure: unknown) => {
-        if (cancelled || currentProjectId.current !== projectId) return
-        setCandidateState((current) => {
-          if (current.projectId !== projectId || current.entries[query.nodeId]?.signature !== query.signature) return current
-          return {
-            ...current,
-            entries: { ...current.entries, [query.nodeId]: { signature: query.signature, loading: false, error: errorMessage(failure) } },
-          }
-        })
-      })
-    }
-    return () => { cancelled = true }
-  }, [api, candidateFixtures, projectId, snapshot.project?.revision, topicCandidateQueryKey, topicCandidateQueries])
-
-  const syncMutation = useCallback(async (receipt: GraphMutationReceipt, label: string, focusNodeId?: string) => {
-    try {
-      await onGraphMutation?.(receipt)
-      if (currentProjectId.current !== receipt.projectId) return false
-      const current = lastSyncedRevision.current
-      const revision = current.projectId === receipt.projectId ? Math.max(current.revision, receipt.projectRevision) : receipt.projectRevision
-      lastSyncedRevision.current = { projectId: receipt.projectId, revision }
-      const pending = pendingSyncRef.current
-      if (pending?.receipt.projectId === receipt.projectId && pending.receipt.projectRevision > revision) return true
-      pendingSyncRef.current = null
-      setPendingSync(null)
-      setError('')
-      if (focusNodeId) setPendingFocusNodeId(focusNodeId)
-      return true
-    } catch (failure) {
-      if (currentProjectId.current !== receipt.projectId) return false
-      const current = lastSyncedRevision.current
-      if (current.projectId === receipt.projectId && current.revision >= receipt.projectRevision) {
-        const pending = pendingSyncRef.current
-        if (pending?.receipt.projectId === receipt.projectId && pending.receipt.projectRevision <= current.revision) {
-          pendingSyncRef.current = null
-          setPendingSync(null)
-          setError('')
-        }
-        return true
-      }
-      const existing = pendingSyncRef.current
-      if (existing?.receipt.projectId === receipt.projectId && existing.receipt.projectRevision > receipt.projectRevision) return false
-      const pending = { receipt, label, focusNodeId }
-      pendingSyncRef.current = pending
-      setPendingSync(pending)
-      setError(`${label}已保存，但画布同步失败：${errorMessage(failure)}。请重试同步，不要重复创建。`)
-      return false
-    }
-  }, [onGraphMutation])
-  syncMutationRef.current = syncMutation
-
-  const schedulePositionSave = useCallback((nodeId: string, position: PendingPosition) => {
-    if (!projectId || currentProjectId.current !== projectId) return
-    const ownerProjectId = projectId
-    const key = `${ownerProjectId}:${nodeId}`
-    const previous = moveTimers.current.get(key)
-    if (previous) window.clearTimeout(previous)
-    const timer = window.setTimeout(() => {
-      moveTimers.current.delete(key)
-      const earlier = moveQueues.current.get(key) ?? Promise.resolve()
-      const next = earlier.catch(() => undefined).then(async () => {
-        const latest = pendingPositions.current.get(key)
-        if (currentProjectId.current !== ownerProjectId || !latest || latest.x !== position.x || latest.y !== position.y) return
-        const lastSaved = lastPersistedPositions.current.get(key) ?? { ...position }
-        try {
-          const receipt = await api.moveNode(nodeId, position.x, position.y, ownerProjectId)
-          if (currentProjectId.current !== ownerProjectId) return
-          const synced = await syncMutation(receipt, '节点位置')
-          if (synced) lastPersistedPositions.current.set(key, { ...position })
-        } catch (failure) {
-          if (currentProjectId.current !== ownerProjectId) return
-          pendingPositions.current.delete(key)
-          lastPersistedPositions.current.set(key, { ...lastSaved })
-          setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, position: lastSaved } : node))
-          setError(`保存节点位置失败：${errorMessage(failure)}`)
-        }
-      })
-      moveQueues.current.set(key, next)
-      void next.then(() => {
-        if (moveQueues.current.get(key) === next) moveQueues.current.delete(key)
-      })
-    }, MOVE_DEBOUNCE_MS)
-    moveTimers.current.set(key, timer)
-  }, [api, projectId, syncMutation])
-
-  const saveNodeLayout = useCallback(async (nodeId: string, x: number, y: number, width: number, height: number) => {
-    if (!projectId || currentProjectId.current !== projectId) return
-    const ownerProjectId = projectId
-    const key = `${ownerProjectId}:${nodeId}`
-    const node = graphNodes.find((candidate) => candidate.id === nodeId)
-    if (!node) return
-    const previous = layoutSaveQueues.current.get(key) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(async () => {
-      const latest = pendingLayouts.current.get(key)
-      if (currentProjectId.current !== ownerProjectId || !latest
-        || latest.x !== x || latest.y !== y || latest.width !== width || latest.height !== height) return
-      try {
-        const receipt = await api.setNodeLayout(nodeId, x, y, width, height, ownerProjectId)
-        if (currentProjectId.current !== ownerProjectId) return
-        if (receipt.projectId !== ownerProjectId) throw new Error('工程布局回执所属工程不一致。')
-        const synced = await syncMutation(receipt, '节点布局')
-        const pendingLayout = pendingLayouts.current.get(key)
-        if (synced && pendingLayout?.x === x && pendingLayout.y === y && pendingLayout.width === width && pendingLayout.height === height) {
-          pendingLayouts.current.delete(key)
-          pendingPositions.current.delete(key)
-          lastPersistedPositions.current.set(key, { x, y })
-          lastPersistedSizes.current.set(key, { width, height })
-        }
-      } catch (failure) {
-        if (currentProjectId.current !== ownerProjectId) return
-        const pendingLayout = pendingLayouts.current.get(key)
-        if (pendingLayout?.x !== x || pendingLayout.y !== y || pendingLayout.width !== width || pendingLayout.height !== height) return
-        pendingLayouts.current.delete(key)
-        pendingPositions.current.delete(key)
-        const lastPosition = lastPersistedPositions.current.get(key) ?? node.position
-        const lastSize = lastPersistedSizes.current.get(key) ?? node.size
-        setNodes((current) => current.map((flowNode) => flowNode.id === nodeId
-          ? {
-              ...flowNode,
-              position: { ...lastPosition },
-              style: { ...flowNode.style, width: lastSize.width, height: lastSize.height },
-            }
-          : flowNode))
-        setError(`保存节点布局失败：${errorMessage(failure)}`)
-      }
-    })
-    layoutSaveQueues.current.set(key, next)
-    void next.then(() => {
-      if (layoutSaveQueues.current.get(key) === next) layoutSaveQueues.current.delete(key)
-    })
-    await next
-  }, [api, graphNodes, projectId, syncMutation])
-
-  const applyNodeLayout = useCallback((nodeId: string, width: number, height: number) => {
-    if (!projectId || currentProjectId.current !== projectId || mutationBlockedRef.current) return
-    const node = flowRef.current.getNode(nodeId)
-    if (!node || (node.style?.width === width && node.style?.height === height)) return
-    const position = { x: node.position.x, y: node.position.y }
-    const layout = { ...position, width, height }
-    const key = `${projectId}:${nodeId}`
-    const timer = moveTimers.current.get(key)
-    if (timer) {
-      window.clearTimeout(timer)
-      moveTimers.current.delete(key)
-    }
-    pendingPositions.current.delete(key)
-    pendingLayouts.current.set(key, layout)
-    setNodes((current) => current.map((flowNode) => flowNode.id === nodeId
-      ? { ...flowNode, position, style: { ...flowNode.style, width, height } }
-      : flowNode))
-    void saveNodeLayout(nodeId, layout.x, layout.y, layout.width, layout.height)
-  }, [projectId, saveNodeLayout])
-
-  const applyNodeCollapsed = useCallback(async (nodeId: string, collapsed: boolean) => {
-    if (!projectId || currentProjectId.current !== projectId || mutationBlockedRef.current) return
-    const ownerProjectId = projectId
-    const key = `${ownerProjectId}:${nodeId}`
-    if (collapsingNodes.current.has(key)) return
-    const node = flowRef.current.getNode(nodeId)
-    if (!node || Boolean(node.data.node.collapsed) === collapsed) return
-    collapsingNodes.current.add(key)
-    pendingCollapsed.current.set(key, collapsed)
-    setNodes((current) => current.map((flowNode) => flowNode.id === nodeId
-      ? {
-          ...flowNode,
-          data: { ...flowNode.data, node: { ...flowNode.data.node, collapsed } },
-          style: { ...flowNode.style, height: collapsed ? COLLAPSED_NODE_HEIGHT : flowNode.data.node.size.height },
-        }
-      : flowNode))
-    try {
-      const receipt = await api.setNodeCollapsed(nodeId, collapsed, ownerProjectId)
-      if (currentProjectId.current !== ownerProjectId) return
-      if (receipt.projectId !== ownerProjectId) throw new Error('节点折叠回执所属工程不一致。')
-      await syncMutation(receipt, '节点折叠状态')
-    } catch (failure) {
-      if (currentProjectId.current !== ownerProjectId || pendingCollapsed.current.get(key) !== collapsed) return
-      pendingCollapsed.current.delete(key)
-      const storedNode = graphNodes.find((candidate) => candidate.id === nodeId)
-      const restoredCollapsed = Boolean(storedNode?.collapsed)
-      const pendingLayout = pendingLayouts.current.get(key)
-      const expandedHeight = pendingLayout?.height ?? storedNode?.size.height ?? node.data.node.size.height
-      setNodes((current) => current.map((flowNode) => flowNode.id === nodeId
-        ? {
-            ...flowNode,
-            data: { ...flowNode.data, node: { ...flowNode.data.node, collapsed: restoredCollapsed } },
-            style: { ...flowNode.style, height: restoredCollapsed ? COLLAPSED_NODE_HEIGHT : expandedHeight },
-          }
-        : flowNode))
-      setError(`保存节点折叠状态失败：${errorMessage(failure)}`)
-    } finally {
-      collapsingNodes.current.delete(key)
-    }
-  }, [api, graphNodes, projectId, syncMutation])
+  const layout = useCanvasNodeLayout({ projectId, graphNodes, api, setNodes, currentProjectId, mutationBlockedRef, syncMutation, setError, getFlowNode })
+  const { applyNodeLayout, applyNodeCollapsed, handleNodeChanges, reconcileSnapshotNodes } = layout
 
   const selectCreatedNode = useCallback(async (nodeId: string) => {
     if (currentProjectId.current !== projectId) return
@@ -678,80 +324,6 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     }
   }, [api, syncMutation])
 
-  const updateEdgeScriptVersion = useCallback(async (edge: ProjectEdge, version: number) => {
-    if (currentProjectId.current !== projectId || mutationBlockedRef.current || runStartInFlight.current || scriptVersionInFlight.current.has(edge.id)) return
-    const current = snapshotRef.current
-    const liveEdge = (current.edges ?? []).find((candidate) => candidate.id === edge.id)
-    if (!liveEdge || liveEdge.sourceNodeId !== edge.sourceNodeId || liveEdge.targetNodeId !== edge.targetNodeId || liveEdge.kind !== 'connection') return
-    if ((liveEdge.scriptVersion ?? 0) === version) return
-    const source = (current.nodes ?? []).find((candidate) => candidate.id === liveEdge.sourceNodeId)
-    if (source?.type !== 'script') return
-    const locked = new Set(current.lockedNodeIds ?? [])
-    if (locked.has(liveEdge.sourceNodeId) || locked.has(liveEdge.targetNodeId)) return
-
-    scriptVersionInFlight.current.add(edge.id)
-    setScriptVersionSavingEdgeIDs((currentIDs) => new Set(currentIDs).add(edge.id))
-    try {
-      const receipt = await api.setEdgeScriptVersion(edge.id, version, projectId)
-      if (currentProjectId.current !== projectId || receipt.projectId !== projectId) return
-      await syncMutation(receipt, 'Script 输入版本')
-    } catch (failure) {
-      if (currentProjectId.current === projectId) setError(`保存 Script 输入版本失败：${errorMessage(failure)}`)
-    } finally {
-      scriptVersionInFlight.current.delete(edge.id)
-      setScriptVersionSavingEdgeIDs((currentIDs) => {
-        const next = new Set(currentIDs)
-        next.delete(edge.id)
-        return next
-      })
-    }
-  }, [api, projectId, syncMutation])
-
-  const handleReconnectHoverTarget = useCallback((nodeId: string | null, valid: boolean) => {
-    setReconnectDropTarget((current) => {
-      if (!nodeId) return current === null ? current : null
-      if (current?.nodeId === nodeId && current.valid === valid) return current
-      return { nodeId, valid }
-    })
-  }, [])
-
-  const reconnectTarget = useCallback(async (expectedProjectId: string, expectedEdge: ProjectEdge, targetNodeId: string) => {
-    const ownerProjectId = expectedProjectId
-    if (ownerProjectId !== projectId || currentProjectId.current !== ownerProjectId || mutationBlockedRef.current || runStartInFlight.current
-      || connectInFlight.current || scriptVersionInFlight.current.has(expectedEdge.id)) return
-    const current = snapshotRef.current
-    const liveEdge = (current.edges ?? []).find((edge) => edge.id === expectedEdge.id)
-    if (!liveEdge || !sameEdgeIdentity(liveEdge, expectedEdge)) {
-      setError('连接已发生变化，原连接保持不变。请按当前画布重试。')
-      return
-    }
-    if (liveEdge.kind !== 'connection' || targetNodeId === liveEdge.targetNodeId) return
-    const target = (current.nodes ?? []).find((node) => node.id === targetNodeId)
-    const locked = new Set(current.lockedNodeIds ?? [])
-    if (!target || !inputHandleId(target) || locked.has(liveEdge.sourceNodeId) || locked.has(liveEdge.targetNodeId) || locked.has(targetNodeId)) {
-      setError('连接目标不存在或处于运行锁中，原连接保持不变。')
-      return
-    }
-
-    connectInFlight.current = true
-    setConnectSubmitting(true)
-    setError('')
-    try {
-      const receipt = await api.reconnectTarget({
-        projectId: ownerProjectId,
-        expectedEdge: { ...liveEdge },
-        targetNodeId,
-      })
-      if (currentProjectId.current !== ownerProjectId || receipt.projectId !== ownerProjectId) return
-      await syncMutation(receipt, '改接连接')
-    } catch (failure) {
-      if (currentProjectId.current === ownerProjectId) setError(errorMessage(failure))
-    } finally {
-      connectInFlight.current = false
-      setConnectSubmitting(false)
-    }
-  }, [api, projectId, syncMutation])
-
   const startNodeRun = useCallback(async (nodeId: string, ownerProjectId: string, options?: RunStartOptions): Promise<RunStartResult> => {
     if (currentProjectId.current !== ownerProjectId) {
       return { error: { code: 'PROJECT_CHANGED', message: '工程已切换，未启动运行。' } }
@@ -828,102 +400,24 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   )
 
   useEffect(() => {
-    setNodes((current) => preserveCanvasNodeViewState(model.nodes, current, projectId).map((node) => {
-      const key = `${projectId}:${node.id}`
-      let nextNode = node
-      const collapsedOverride = pendingCollapsed.current.get(key)
-      if (collapsedOverride !== undefined) {
-        if (Boolean(node.data.node.collapsed) === collapsedOverride) {
-          pendingCollapsed.current.delete(key)
-        } else {
-          nextNode = {
-            ...node,
-            data: { ...node.data, node: { ...node.data.node, collapsed: collapsedOverride } },
-            style: {
-              ...node.style,
-              height: collapsedOverride ? COLLAPSED_NODE_HEIGHT : node.data.node.size.height,
-            },
-          }
-        }
-      }
-      const pending = pendingPositions.current.get(key)
-      if (pending && pending.x === nextNode.position.x && pending.y === nextNode.position.y) {
-        pendingPositions.current.delete(key)
-        lastPersistedPositions.current.set(key, { ...nextNode.position })
-        lastPersistedSizes.current.set(key, { ...nextNode.data.node.size })
-        return nextNode
-      }
-      const pendingLayout = pendingLayouts.current.get(key)
-      if (pendingLayout?.x === nextNode.position.x && pendingLayout.y === nextNode.position.y
-        && pendingLayout.width === nextNode.data.node.size.width && pendingLayout.height === nextNode.data.node.size.height) {
-        pendingLayouts.current.delete(key)
-        lastPersistedPositions.current.set(key, { ...nextNode.position })
-        lastPersistedSizes.current.set(key, { ...nextNode.data.node.size })
-        return nextNode
-      }
-      if (pendingLayout) {
-        return {
-          ...nextNode,
-          position: { x: pendingLayout.x, y: pendingLayout.y },
-          style: {
-            ...nextNode.style,
-            width: pendingLayout.width,
-            height: nextNode.data.node.collapsed ? COLLAPSED_NODE_HEIGHT : pendingLayout.height,
-          },
-        }
-      }
-      if (pending) return { ...nextNode, position: pending }
-      lastPersistedPositions.current.set(key, { ...nextNode.position })
-      lastPersistedSizes.current.set(key, { ...nextNode.data.node.size })
-      return nextNode
-    }))
-  }, [model, projectId])
+    setNodes((current) => reconcileSnapshotNodes(model.nodes, current))
+  }, [model, projectId, reconcileSnapshotNodes])
 
   useEffect(() => {
-    setConfirmIntent(null)
-    confirmReturnFocus.current = null
-    setRelationPopover(null)
-    setReconnectDropTarget(null)
     setError('')
-    pendingSyncRef.current = null
     paramsSaveQueue.current = Promise.resolve()
-    setPendingSync(null)
     setPendingFocusNodeId('')
     setBusy(false)
-    setConnectSubmitting(false)
     setParamsSaveCount(0)
     runRequestSequence.current += 1
     runStartInFlight.current = false
     setRunSubmittingNodeId('')
     createRequestId.current += 1
     createInFlight.current = false
-    connectInFlight.current = false
     initialFit.current = { projectId, shouldFit: Boolean(projectId && snapshotNodeCount.current), done: false }
     if (projectId) void flowRef.current.setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 })
     setCreateMenu(null)
-    resizingNodeIds.current.clear()
-    for (const [key, timer] of moveTimers.current) {
-      if (key.startsWith(`${projectId}:`)) continue
-      window.clearTimeout(timer)
-      moveTimers.current.delete(key)
-      pendingPositions.current.delete(key)
-      lastPersistedPositions.current.delete(key)
-      lastPersistedSizes.current.delete(key)
-      moveQueues.current.delete(key)
-    }
-    for (const key of pendingLayouts.current.keys()) {
-      if (!key.startsWith(`${projectId}:`)) pendingLayouts.current.delete(key)
-    }
-    for (const key of pendingCollapsed.current.keys()) {
-      if (!key.startsWith(`${projectId}:`)) pendingCollapsed.current.delete(key)
-    }
-    collapsingNodes.current.clear()
   }, [projectId])
-
-  useEffect(() => () => {
-    for (const timer of moveTimers.current.values()) window.clearTimeout(timer)
-    moveTimers.current.clear()
-  }, [])
 
   useEffect(() => {
     const fit = initialFit.current
@@ -963,68 +457,19 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
 
   const onNodesChange = useCallback((changes: NodeChange<CanvasFlowNode>[]) => {
     setNodes((current) => applyNodeChanges(changes, current))
-    const positionChanges = new Map(changes.flatMap((change) => change.type === 'position' && change.position
-      ? [[change.id, { x: change.position.x, y: change.position.y }] as const]
-      : []))
-    const resizeStarted = new Set(changes.flatMap((change) => change.type === 'dimensions' && change.resizing === true
-      ? [change.id]
-      : []))
-    const layoutChanges = new Set(changes.flatMap((change) => change.type === 'dimensions' && change.resizing === false && change.dimensions
-      ? [change.id]
-      : []))
-    for (const nodeId of resizeStarted) {
-      resizingNodeIds.current.add(nodeId)
-      const key = `${projectId}:${nodeId}`
-      const timer = moveTimers.current.get(key)
-      if (timer) {
-        window.clearTimeout(timer)
-        moveTimers.current.delete(key)
-      }
-      pendingPositions.current.delete(key)
-    }
-    for (const nodeId of layoutChanges) resizingNodeIds.current.delete(nodeId)
+    handleNodeChanges(changes, nodes)
     for (const change of changes) {
-      if (change.type === 'select' && change.selected) {
-        setError('')
-        void onSelectNode(change.id).catch((failure) => {
-          setNodes((current) => current.map((node) => ({
-            ...node,
-            selected: node.id === snapshot.project?.activeNodeId,
-          })))
-          setError(`保存节点选择失败：${errorMessage(failure)}`)
-        })
-      }
-      if (change.type === 'position' && change.position) {
-        const key = `${projectId}:${change.id}`
-        if (resizingNodeIds.current.has(change.id) || layoutChanges.has(change.id) || pendingLayouts.current.has(key)) continue
-        const position = { x: change.position.x, y: change.position.y }
-        pendingPositions.current.set(key, position)
-        if (change.dragging !== true) schedulePositionSave(change.id, position)
-      }
-      if (change.type === 'dimensions' && change.resizing === false && change.dimensions) {
-        const flowNode = nodes.find((node) => node.id === change.id)
-        if (!flowNode) continue
-        const key = `${projectId}:${change.id}`
-        const position = positionChanges.get(change.id) ?? pendingPositions.current.get(key) ?? flowNode.position
-        const layout = { x: position.x, y: position.y, width: change.dimensions.width, height: change.dimensions.height }
-        pendingLayouts.current.set(key, layout)
-        const timer = moveTimers.current.get(key)
-        if (timer) {
-          window.clearTimeout(timer)
-          moveTimers.current.delete(key)
-        }
-        pendingPositions.current.delete(key)
-        setNodes((current) => current.map((node) => node.id === change.id
-          ? {
-              ...node,
-              position,
-              style: { ...node.style, width: change.dimensions?.width, height: change.dimensions?.height },
-            }
-          : node))
-        void saveNodeLayout(change.id, position.x, position.y, change.dimensions.width, change.dimensions.height)
-      }
+      if (change.type !== 'select' || !change.selected) continue
+      setError('')
+      void onSelectNode(change.id).catch((failure) => {
+        setNodes((current) => current.map((node) => ({
+          ...node,
+          selected: node.id === snapshot.project?.activeNodeId,
+        })))
+        setError(`保存节点选择失败：${errorMessage(failure)}`)
+      })
     }
-  }, [nodes, onSelectNode, projectId, saveNodeLayout, schedulePositionSave, snapshot.project?.activeNodeId])
+  }, [handleNodeChanges, nodes, onSelectNode, snapshot.project?.activeNodeId])
 
   const selectChain = useCallback((tailNodeId: string) => {
     setError('')
@@ -1034,10 +479,6 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     })
   }, [onSelectNode, snapshot.project?.activeNodeId])
   const byId = useMemo(() => nodeMap(graphNodes), [graphNodes])
-  const handleEdgeClick = useCallback((event: ReactMouseEvent, edge: Edge) => {
-    setError('')
-    openEdgeRelationAt(edge.id, event.clientX, event.clientY, event.currentTarget)
-  }, [openEdgeRelationAt])
   const edges = useMemo(() => buildFlowEdges(nodes, snapshot.edges ?? [], measuredHandleLayouts, {
     projectId,
     mutationsDisabled: mutationBlocked,
@@ -1057,17 +498,6 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   ))
   const relationDisabled = mutationBlocked || relationLocked
   const relationVersionSaving = relationEdge ? scriptVersionSavingEdgeIDs.has(relationEdge.id) : false
-
-  useEffect(() => {
-    if (confirmIntent) confirmCancelRef.current?.focus()
-  }, [confirmIntent])
-
-  function dismissConfirmation(force = false) {
-    if (connectSubmitting && !force) return
-    setConfirmIntent(null)
-    confirmReturnFocus.current?.focus()
-    confirmReturnFocus.current = null
-  }
 
   const openCreateMenuAt = useCallback((x: number, y: number) => {
     const flowPosition = flowRef.current.screenToFlowPosition({ x, y })
@@ -1110,15 +540,15 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     else void createNode(type, '', request.flowPosition, true)
   }, [closeCreateMenu, createMenu, createNode, createTopic])
 
-  async function retryPendingSync() {
+  async function retryCanvasSync() {
     if (!pendingSync || busy) return
     setBusy(true)
     setError('')
-    await syncMutation(pendingSync.receipt, pendingSync.label, pendingSync.focusNodeId)
+    await retryPendingSync(projectId)
     setBusy(false)
   }
 
-  function validConnection(connection: Edge | Connection): boolean {
+  const validConnection = useCallback((connection: Edge | Connection): boolean => {
     if (!connection.source || !connection.target) return false
     const parent = byId.get(connection.source)
     const child = byId.get(connection.target)
@@ -1126,52 +556,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     if (model.nodes.find((node) => node.id === parent.id)?.data.runningLocked) return false
     if (model.nodes.find((node) => node.id === child.id)?.data.runningLocked) return false
     return true
-  }
-
-  async function submitConnection(sourceId: string, targetId: string) {
-    if (connectInFlight.current || mutationBlockedRef.current) return
-    connectInFlight.current = true
-    setConnectSubmitting(true)
-    const ownerProjectId = projectId
-    setError('')
-    try {
-      const receipt = await api.connect(sourceId, targetId, ownerProjectId)
-      if (currentProjectId.current !== ownerProjectId || receipt.projectId !== ownerProjectId) return
-      await syncMutation(receipt, '连接')
-    } catch (failure) {
-      if (currentProjectId.current === ownerProjectId) setError(errorMessage(failure))
-    } finally {
-      connectInFlight.current = false
-      setConnectSubmitting(false)
-    }
-  }
-
-  function requestConnectionEdit(intent: DisconnectIntent) {
-    if (mutationBlockedRef.current) return
-    confirmReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    setConfirmIntent(intent)
-  }
-
-  async function submitConnectionEdit() {
-    if (!confirmIntent || connectInFlight.current || mutationBlockedRef.current) return
-    const intent = confirmIntent
-    connectInFlight.current = true
-    setConnectSubmitting(true)
-    setError('')
-    try {
-      const receipt = await api.disconnect(intent.edgeId, intent.projectId)
-      if (currentProjectId.current !== intent.projectId || receipt.projectId !== intent.projectId) return
-      dismissConfirmation(true)
-      await syncMutation(receipt, '断开连接')
-    } catch (failure) {
-      if (currentProjectId.current !== intent.projectId) return
-      dismissConfirmation(true)
-      setError(errorMessage(failure))
-    } finally {
-      connectInFlight.current = false
-      setConnectSubmitting(false)
-    }
-  }
+  }, [byId, model.nodes])
 
   const onConnect = useCallback((connection: Connection) => {
     if (mutationBlocked || !validConnection(connection) || !connection.source || !connection.target) {
@@ -1179,7 +564,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       return
     }
     void submitConnection(connection.source, connection.target)
-  }, [model, mutationBlocked, projectId, snapshot])
+  }, [mutationBlocked, submitConnection, validConnection])
 
   const onNodeClick: NodeMouseHandler<CanvasFlowNode> = () => {
     setError('')
@@ -1214,7 +599,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
         {error || workspaceSyncError ? (
           <div className="canvas-message canvas-message-error" role="alert">
             <span>{error || `快照同步失败：${workspaceSyncError?.message || '未知错误'}`}</span>
-            {pendingSync ? <button type="button" className="canvas-retry-sync" onClick={() => void retryPendingSync()} disabled={busy}>仅重试快照同步</button> : null}
+            {pendingSync ? <button type="button" className="canvas-retry-sync" onClick={() => void retryCanvasSync()} disabled={busy}>仅重试快照同步</button> : null}
             {workspaceSyncError ? <button type="button" className="canvas-retry-sync" onClick={workspaceSyncError.retry}>重试</button> : null}
             {error ? <button type="button" onClick={() => setError('')} aria-label="关闭错误">×</button> : null}
           </div>
@@ -1237,7 +622,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
           onPaneContextMenu={handlePaneContextMenu}
           isValidConnection={validConnection}
           onNodeClick={onNodeClick}
-          onEdgeClick={handleEdgeClick}
+          onEdgeClick={openConnectionRelation}
           onNodeDoubleClick={(_event, node) => void flow.fitView({ nodes: [{ id: node.id }], padding: 0.35, duration: 180 })}
           onError={(code, message) => setError(`画布渲染错误 ${code}：${message}`)}
           minZoom={0.6}
@@ -1271,62 +656,21 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
             />
           </Panel>
         </ReactFlow>
-        {relationPopover && relationEdge && relationSource && relationTarget ? (
-          <section
-            ref={relationPopoverRef}
-            className="canvas-edge-relation-popover"
-            role="dialog"
-            aria-labelledby="canvas-edge-relation-title"
-            style={{ left: relationPopover.x, top: relationPopover.y }}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return
-              event.preventDefault()
-              closeEdgeRelation(true)
-            }}
-          >
-            <div className="canvas-edge-relation-head">
-              <strong id="canvas-edge-relation-title">{relationSource.title} → {relationTarget.title}</strong>
-              <button ref={relationCloseRef} type="button" className="canvas-toolbar-btn" aria-label="关闭连接操作" onClick={() => closeEdgeRelation(true)}>×</button>
-            </div>
-            {relationEdge.kind === 'candidate_source' ? (
-              <p>候选生成来源 · 不可断开或改接。</p>
-            ) : (
-              <>
-                {relationSource.type === 'script' ? (
-                  <label>
-                    固定版本
-                    <select
-                      aria-label={`为 ${relationSource.title} → ${relationTarget.title} 固定 Script 版本`}
-                      value={relationEdge.scriptVersion ?? 0}
-                      disabled={relationDisabled || relationVersionSaving}
-                      onChange={(event) => void updateEdgeScriptVersion(relationEdge, Number(event.currentTarget.value))}
-                    >
-                      <option value={0}>未绑定</option>
-                      {relationSource.scriptVersions?.map((version) => <option key={version.n} value={version.n}>v{version.n}</option>)}
-                    </select>
-                  </label>
-                ) : null}
-                <div className="canvas-edge-relation-actions">
-                  {relationLocked ? <span>运行锁定中</span> : null}
-                  <button
-                    type="button"
-                    className="canvas-toolbar-btn"
-                    disabled={relationDisabled}
-                    aria-label={`断开 ${relationSource.title} 到 ${relationTarget.title}`}
-                    onClick={() => requestConnectionEdit({
-                      projectId,
-                      edgeId: relationEdge.id,
-                      sourceId: relationEdge.sourceNodeId,
-                      targetId: relationEdge.targetNodeId,
-                    })}
-                  >断开连接</button>
-                </div>
-              </>
-            )}
-          </section>
-        ) : null}
+        <CanvasEdgeRelationPopover
+          projectId={projectId}
+          relationPopover={relationPopover}
+          relationEdge={relationEdge}
+          relationSource={relationSource}
+          relationTarget={relationTarget}
+          relationLocked={relationLocked}
+          relationDisabled={relationDisabled}
+          relationVersionSaving={relationVersionSaving}
+          relationPopoverRef={relationPopoverRef}
+          relationCloseRef={relationCloseRef}
+          onCloseRelation={closeEdgeRelation}
+          onUpdateEdgeScriptVersion={updateEdgeScriptVersion}
+          onRequestConnectionEdit={requestConnectionEdit}
+        />
       </div>
       {createMenu ? (
         <CanvasContextMenu
@@ -1337,53 +681,17 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
         />
       ) : null}
 
-      {confirmIntent ? (
-        <div className="canvas-confirm-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !connectSubmitting) dismissConfirmation()
-        }}>
-          <section className="canvas-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="connection-edit-title" onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              if (!connectSubmitting) dismissConfirmation()
-              return
-            }
-            if (event.key !== 'Tab') return
-            const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')]
-            if (!focusable.length) {
-              event.preventDefault()
-              return
-            }
-            const first = focusable[0]
-            const last = focusable[focusable.length - 1]
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault()
-              last.focus()
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault()
-              first.focus()
-            }
-          }}>
-            <h2 id="connection-edit-title">确认断开连接</h2>
-            <p>
-              断开 <strong>{byId.get(confirmIntent.sourceId)?.title ?? confirmIntent.sourceId}</strong> → <strong>{byId.get(confirmIntent.targetId)?.title ?? confirmIntent.targetId}</strong>。
-            </p>
-            <ul>
-              <li>断开不移动或删除工作区文件；工作区与当前路径不匹配时不能运行。</li>
-            </ul>
-            <div className="canvas-confirm-actions">
-              <button ref={confirmCancelRef} type="button" className="canvas-toolbar-btn" disabled={connectSubmitting} onClick={() => dismissConfirmation()}>取消</button>
-              <button
-                type="button"
-                className="canvas-toolbar-btn canvas-confirm-primary"
-                disabled={confirmIntent.projectId !== projectId || connectSubmitting || Boolean(pendingSync)}
-                onClick={() => void submitConnectionEdit()}
-              >
-                {connectSubmitting ? '提交中…' : '确认断开'}
-              </button>
-            </div>
-          </section>
-        </div>
-      ) : null}
+      <CanvasDisconnectConfirmation
+        projectId={projectId}
+        confirmIntent={confirmIntent}
+        sourceTitle={confirmIntent ? byId.get(confirmIntent.sourceId)?.title ?? confirmIntent.sourceId : ''}
+        targetTitle={confirmIntent ? byId.get(confirmIntent.targetId)?.title ?? confirmIntent.targetId : ''}
+        connectSubmitting={connectSubmitting}
+        pendingSync={Boolean(pendingSync)}
+        confirmCancelRef={confirmCancelRef}
+        onDismiss={dismissConfirmation}
+        onSubmit={submitConnectionEdit}
+      />
     </section>
   )
 }

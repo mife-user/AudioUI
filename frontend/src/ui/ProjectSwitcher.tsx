@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { listProjects } from '../api/workspace'
+import { errorMessage } from '../api/errors'
 import type { ProjectSummary, WorkspaceProject } from '../../bindings/audio-ui/internal/domain/entity'
 
 type DraftRequest = { kind: 'new' } | { kind: 'open'; projectId: string }
@@ -11,15 +12,8 @@ type Props = {
   onOpen: (projectId: string, discardDrafts?: boolean) => Promise<void>
 }
 
-function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
-  if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message)
-  return String(error)
-}
-
 function operationMessage(error: unknown): string {
-  const message = messageOf(error)
+  const message = errorMessage(error)
   if (message.includes('BUSY')) return '已有运行在途，工程切换暂不可用（BUSY）。请等待运行结束后重试。'
   return `工程操作失败：${message}`
 }
@@ -49,7 +43,7 @@ export function ProjectSwitcher({ project, blocked, onNew, onOpen }: Props) {
     try {
       setProjects(await listProjects())
     } catch (err) {
-      setError(`读取工程列表失败：${messageOf(err)}`)
+      setError(`读取工程列表失败：${errorMessage(err)}`)
     } finally {
       setLoadingList(false)
     }
@@ -70,7 +64,7 @@ export function ProjectSwitcher({ project, blocked, onNew, onOpen }: Props) {
   }
 
   const showOperationFailure = (failure: unknown, request: DraftRequest) => {
-    const message = messageOf(failure)
+    const message = errorMessage(failure)
     const draftPrefix = 'DRAFT_SAVE_FAILED:'
     if (message.startsWith(draftPrefix)) {
       setDraftRequest(request)

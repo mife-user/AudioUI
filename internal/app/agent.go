@@ -6,9 +6,7 @@ import (
 	"audio-ui/internal/service/session"
 )
 
-// agentSetup keeps the M1 binding surface available until M2-08 replaces the
-// temporary UI. It is deliberately disabled: only RunService may launch an
-// Agent in the M2 runtime.
+// agentSetup keeps the M1 session bindings registered while disabling legacy CLI execution.
 type agentSetup struct {
 	handler *handler.AgentService
 	session *session.Service
