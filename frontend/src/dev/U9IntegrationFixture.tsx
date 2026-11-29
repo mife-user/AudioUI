@@ -8,6 +8,7 @@ import type {
   RunSnapshot,
   RunStartResult,
   ScriptVersionDetail,
+  TopicCandidate,
   WorkspaceRunSummary,
   WorkspaceSnapshot,
 } from '../../bindings/audio-ui/internal/domain/entity'
@@ -21,7 +22,7 @@ import {
 } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { PermissionRequest, QuestionRequest } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { PermissionDecision, RunEvent } from '../api/runs'
-import type { GraphAPI, TopicCandidateFixture } from '../canvas/graphApi'
+import type { GraphAPI } from '../canvas/graphApi'
 import { usePendingController, PendingControllerProvider, type PendingController } from '../hooks/usePendingController'
 import { RunRequestProvider } from '../hooks/RunRequestContext'
 import { AgentConsole } from '../ui/AgentConsole'
@@ -46,7 +47,7 @@ const SCRIPT_PAYLOAD = JSON.stringify({
     { narration: '老师傅把旧表拆开，零件在掌心排成一列。', duration: 12 },
   ],
 })
-const CANDIDATES: TopicCandidateFixture[] = [
+const CANDIDATES: TopicCandidate[] = [
   { nodeId: 'fixture_candidate', round: 1, runId: 'fixture_run_topics', index: 0, title: '街巷里的修表铺', angle: '手艺与时间', hook: '每天最早亮起的那盏灯' },
 ]
 

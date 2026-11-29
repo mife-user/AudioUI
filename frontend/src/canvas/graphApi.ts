@@ -1,6 +1,6 @@
 import { WorkflowService } from '../../bindings/audio-ui/internal/handler'
 import type { AddNodeRequest, ReconnectTargetRequest } from '../../bindings/audio-ui/internal/handler'
-import type { GraphMutationReceipt, NodeParams, ScriptVersionDetail } from '../../bindings/audio-ui/internal/domain/entity'
+import type { GraphMutationReceipt, NodeParams, ScriptVersionDetail, TopicCandidate } from '../../bindings/audio-ui/internal/domain/entity'
 
 export type GraphAPI = {
   addNode: (request: AddNodeRequest) => Promise<GraphMutationReceipt>
@@ -13,7 +13,7 @@ export type GraphAPI = {
   setEdgeScriptVersion: (edgeId: string, version: number, projectId: string) => Promise<GraphMutationReceipt>
   selectNode: (id: string, projectId: string) => Promise<GraphMutationReceipt>
   updateNodeParams: (id: string, title: string, params: NodeParams, projectId: string) => Promise<GraphMutationReceipt>
-  getTopicCandidates: (nodeId: string, projectId: string) => Promise<TopicCandidateFixture[]>
+  getTopicCandidates: (nodeId: string, projectId: string) => Promise<TopicCandidate[]>
   getScriptVersion: (nodeId: string, version: number, projectId: string) => Promise<ScriptVersionDetail>
 }
 

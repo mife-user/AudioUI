@@ -1,6 +1,7 @@
 import { Events } from '@wailsio/runtime'
 import { ProjectService, WorkspaceService } from '../../bindings/audio-ui/internal/handler'
 import type { ProjectSummary, WorkspaceSnapshotResult } from '../../bindings/audio-ui/internal/domain/entity'
+import { eventData, isRecord } from './events'
 
 export type WorkspaceChangedEvent = {
   projectId: string
@@ -11,11 +12,17 @@ export type WorkspaceChangedEvent = {
 
 export type WorkspaceStatus = 'idle' | 'loading' | 'ready' | 'error'
 
-function eventData<T>(payload: unknown): T {
-  if (payload && typeof payload === 'object' && 'data' in payload) {
-    return (payload as { data: T }).data
-  }
-  return payload as T
+function isWorkspaceChangedEvent(value: unknown): value is WorkspaceChangedEvent {
+  if (!isRecord(value)) return false
+  return typeof value.projectId === 'string'
+    && typeof value.revision === 'number' && Number.isInteger(value.revision)
+    && (value.reason === 'project' || value.reason === 'graph' || value.reason === 'pending' || value.reason === 'run_lock')
+    && typeof value.projectRevision === 'number' && Number.isInteger(value.projectRevision)
+}
+
+export function decodeWorkspaceChangedEvent(payload: unknown): WorkspaceChangedEvent | null {
+  const event = eventData(payload)
+  return isWorkspaceChangedEvent(event) ? event : null
 }
 
 export async function getWorkspaceSnapshot(): Promise<WorkspaceSnapshotResult> {
@@ -35,5 +42,8 @@ export async function openProject(id: string) {
 }
 
 export function subscribeWorkspaceEvents(handler: (event: WorkspaceChangedEvent) => void): () => void {
-  return Events.On('workspace:changed', (payload: unknown) => handler(eventData<WorkspaceChangedEvent>(payload)))
+  return Events.On('workspace:changed', (payload: unknown) => {
+    const event = decodeWorkspaceChangedEvent(payload)
+    if (event) handler(event)
+  })
 }
