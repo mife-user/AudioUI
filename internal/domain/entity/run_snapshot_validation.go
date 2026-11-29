@@ -67,7 +67,7 @@ func (s RunExecutionSnapshot) Validate() error {
 		if s.OutputContract.Kind != valueobject.OutputKindTopics || s.OutputBinding.Bound || s.OutputBinding.Mode != "" || s.OutputNode != nil || s.OutputEdge != nil {
 			return fmt.Errorf("%w: invalid topic output contract", ErrGraphInvalid)
 		}
-		if s.ProjectVersion >= valueobject.ProjectFileVersion {
+		if s.ProjectVersion >= valueobject.VersionedDAGProjectVersion {
 			if s.TopicBatch == nil {
 				if target.Locked || len(target.Rounds) != 0 {
 					return fmt.Errorf("%w: locked topic requires a batch snapshot", ErrGraphInvalid)
@@ -246,6 +246,9 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 	}
 	positions := make(map[string]int, len(s.InputNodes))
 	for i, node := range s.InputNodes {
+		if node.Type.IsMultimodal() {
+			return fmt.Errorf("%w: multimodal node %s is not supported in Agent DAG snapshot", ErrGraphInvalid, node.ID)
+		}
 		positions[node.ID] = i
 		if node.ID == s.NodeID && i != len(s.InputNodes)-1 {
 			return fmt.Errorf("%w: target must be last in DAG snapshot", ErrGraphInvalid)
@@ -259,6 +262,9 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 		return fmt.Errorf("%w: snapshot workspace root does not match target", ErrWorkspaceRootMismatch)
 	}
 	for _, edge := range s.InputEdges {
+		if edge.Kind == EdgeKindConnection && edge.NormalizedRole() != valueobject.EdgeRoleDefault {
+			return fmt.Errorf("%w: non-default edgeRole %q is not supported in Agent DAG snapshot", ErrGraphInvalid, edge.NormalizedRole())
+		}
 		sourcePosition, sourceExists := positions[edge.SourceNodeID]
 		targetPosition, targetExists := positions[edge.TargetNodeID]
 		if !sourceExists || !targetExists || sourcePosition >= targetPosition {
@@ -285,7 +291,8 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 			return fmt.Errorf("%w: invalid run input role", ErrGraphInvalid)
 		}
 		edge, ok := graph.Edge(input.EdgeID)
-		if !ok || edge.Kind != EdgeKindConnection || edge.SourceNodeID != input.SourceNodeID || edge.TargetNodeID != s.NodeID {
+		if !ok || edge.Kind != EdgeKindConnection || edge.SourceNodeID != input.SourceNodeID || edge.TargetNodeID != s.NodeID ||
+			edge.NormalizedRole() != valueobject.EdgeRoleDefault {
 			return fmt.Errorf("%w: selected input edge is missing", ErrGraphInvalid)
 		}
 		if _, exists := selectedEdges[input.EdgeID]; exists {
@@ -307,12 +314,13 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 	}
 	if s.Version == 4 {
 		binding := s.OutputBinding
-		if s.ProjectVersion < valueobject.ProjectFileVersion || !binding.Bound ||
+		if s.ProjectVersion < valueobject.VersionedDAGProjectVersion || !binding.Bound ||
 			(binding.Mode != RunOutputModeExisting && binding.Mode != RunOutputModeCreate) ||
 			valueobject.ValidateID(binding.NodeID) != nil || binding.NodeID == s.NodeID || binding.ParentNodeID != s.NodeID ||
 			binding.BaselineVersion < 0 || s.OutputEdge == nil ||
 			s.OutputEdge.Kind != EdgeKindConnection || s.OutputEdge.SourceNodeID != s.NodeID ||
-			s.OutputEdge.TargetNodeID != binding.NodeID || s.OutputEdge.ScriptVersion != 0 ||
+			s.OutputEdge.TargetNodeID != binding.NodeID || s.OutputEdge.SourceVersion != 0 ||
+			s.OutputEdge.NormalizedSourcePort() != valueobject.DefaultEdgePort || s.OutputEdge.NormalizedRole() != valueobject.EdgeRoleDefault ||
 			valueobject.ValidateID(s.OutputEdge.ID) != nil {
 			return fmt.Errorf("%w: invalid versioned output binding", ErrGraphInvalid)
 		}
@@ -391,7 +399,7 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 			}
 			if s.Version == 4 {
 				edge, exists := graph.Edge(reference.EdgeID)
-				if !exists || edge.Kind != EdgeKindConnection || edge.SourceNodeID != node.ID || edge.ScriptVersion != reference.Version || reference.EdgeID == "" || reference.CandidateIndex != nil || reference.Version <= 0 || reference.Version > len(node.ScriptVersions) {
+				if !exists || edge.Kind != EdgeKindConnection || edge.SourceNodeID != node.ID || edge.SourceVersion != reference.Version || reference.EdgeID == "" || reference.CandidateIndex != nil || reference.Version <= 0 || reference.Version > len(node.ScriptVersions) {
 					return fmt.Errorf("%w: Script artifact does not match frozen edge version", ErrGraphInvalid)
 				}
 				version := node.ScriptVersions[reference.Version-1]

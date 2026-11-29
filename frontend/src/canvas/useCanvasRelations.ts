@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject, type Dispatch, type SetStateAction, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Edge } from '@xyflow/react'
 import type { Edge as ProjectEdge, GraphMutationReceipt, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
+import { EdgeRole } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { GraphAPI } from './graphApi'
 import { inputHandleId } from './flowModel'
 
@@ -46,9 +47,11 @@ function errorMessage(error: unknown): string {
 function sameEdgeIdentity(left: ProjectEdge, right: ProjectEdge): boolean {
   return left.id === right.id
     && left.sourceNodeId === right.sourceNodeId
+    && (left.sourcePort || 'default') === (right.sourcePort || 'default')
     && left.targetNodeId === right.targetNodeId
     && left.kind === right.kind
-    && (left.scriptVersion ?? 0) === (right.scriptVersion ?? 0)
+    && (left.edgeRole || EdgeRole.EdgeRoleDefault) === (right.edgeRole || EdgeRole.EdgeRoleDefault)
+    && (left.sourceVersion ?? 0) === (right.sourceVersion ?? 0)
 }
 
 export function useCanvasRelations({
@@ -143,7 +146,7 @@ export function useCanvasRelations({
     const current = snapshotRef.current
     const liveEdge = (current.edges ?? []).find((candidate) => candidate.id === edge.id)
     if (!liveEdge || liveEdge.sourceNodeId !== edge.sourceNodeId || liveEdge.targetNodeId !== edge.targetNodeId || liveEdge.kind !== 'connection') return
-    if ((liveEdge.scriptVersion ?? 0) === version) return
+    if ((liveEdge.sourceVersion ?? 0) === version) return
     const source = (current.nodes ?? []).find((candidate) => candidate.id === liveEdge.sourceNodeId)
     if (source?.type !== 'script') return
     const locked = new Set(current.lockedNodeIds ?? [])
@@ -199,7 +202,11 @@ export function useCanvasRelations({
     try {
       const receipt = await api.reconnectTarget({
         projectId: ownerProjectId,
-        expectedEdge: { ...liveEdge },
+        expectedEdge: {
+          ...liveEdge,
+          sourcePort: liveEdge.sourcePort || 'default',
+          edgeRole: liveEdge.edgeRole || EdgeRole.EdgeRoleDefault,
+        },
         targetNodeId,
       })
       if (currentProjectId.current !== ownerProjectId || receipt.projectId !== ownerProjectId) return

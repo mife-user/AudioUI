@@ -165,7 +165,7 @@
 
 | 任务卡 | 阶段 | 关联需求 | 前置依赖 | 涉及模块 / 目录 | 核心交付内容 | 对应验收 |
 |---|---|---|---|---|---|---|
-| `V1-1` | V1 | `F-19` | `Q-4`（已完成） | `internal/domain/entity`、`internal/service/workflow`、`internal/infra/persistence` | 工程格式 v6 多模态图模型（`edgeRole`、`sourceVersion`、`(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 唯一键、`Connect`/`ReconnectTarget` 槽位、新节点类型校验与快照测试） | `AC-V-02`、`AC-V-03` |
+| `V1-1` | V1 | `F-19` | `Q-4`（已完成） | `internal/domain/entity`、`internal/service/workflow`、`internal/infra/persistence` | 工程格式 v6 多模态图模型（`edgeRole`、`sourceVersion`、`(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 唯一键、`Connect`/`ReconnectTarget` 槽位、新节点类型校验与快照测试）；**代码与离线自检完成，待用户验收**（见 [V1-1 自检证据](../../dev/evidence/v1-1-multimodal-graph-v6.md)） | `AC-V-02`、`AC-V-03` |
 | `V1-2` | V1 | `F-19` | `V1-1` | `internal/infra/persistence`、`internal/infra/ffmpeg`、`internal/infra/paths`、`internal/app/selfcheck.go` | 流式 `MediaArtifactStore`、`meta.json` 索引、`<exe>/tools/ffmpeg` 子进程探测/抽帧封装、`RunGuard` 拒绝读取 `tools/` 与凭据文件及 `--self-check` 扩展 | `AC-V-01`、`AC-V-02` |
 | `V1-3` | V1 | `F-19` | `V1-1`、`V1-2` | `internal/domain/port`、`internal/service/mediagen`、`internal/infra/mediagen/seedance`、`internal/handler` | `VideoProvider` 端口、异步任务状态机与重启恢复、火山方舟 Seedance 文/首帧/首尾帧/多参考图适配与 Windows DPAPI 凭据加密（`secrets.dpapi`） | `AC-V-01～04` |
 | `V1-4` | V1 | `F-19` | `Q-5`、`Q-6`（均已完成）、`V1-3` | `frontend/src/canvas/`、`frontend/src/api/`、`frontend/src/stores/` | 前端多模态具名槽位 Handle 连线/箭头重连适配、`image`（本地导入 + 视频抽尾帧快捷建链）与 `video_gen` 节点卡片（内嵌播放器、多版本抽卡切换、费用参数确认） | `AC-V-01～04` |

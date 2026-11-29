@@ -20,6 +20,7 @@ export type {
     AddNodeRequest,
     BuildDTO,
     CLIStatusDTO,
+    ConnectRequest,
     EnvironmentDTO,
     LayoutDTO,
     LogEntryDTO,

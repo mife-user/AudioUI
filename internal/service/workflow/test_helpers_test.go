@@ -134,7 +134,7 @@ func baseProject() entity.Project {
 }
 
 func asProjectV5(project entity.Project) entity.Project {
-	project.Version = valueobject.ProjectFileVersion
+	project.Version = valueobject.VersionedDAGProjectVersion
 	for i := range project.Nodes {
 		node := &project.Nodes[i]
 		if node.Type == valueobject.NodeTypeTopic {
@@ -165,6 +165,15 @@ func asProjectV5(project entity.Project) entity.Project {
 			break
 		}
 		node.CandidateSource = &source
+	}
+	return project
+}
+
+func asProjectV6(project entity.Project) entity.Project {
+	project = asProjectV5(project)
+	project.Version = valueobject.MultimodalDAGProjectVersion
+	for i := range project.Edges {
+		project.Edges[i] = project.Edges[i].WithDefaults()
 	}
 	return project
 }

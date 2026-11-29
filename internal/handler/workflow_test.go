@@ -332,7 +332,7 @@ func TestWorkflowHandlerReconnectTargetPersistsAndChecksScope(t *testing.T) {
 			break
 		}
 	}
-	if persisted.ID != expectedEdge.ID || persisted.SourceNodeID != sourceID || persisted.TargetNodeID != newTargetID || persisted.Kind != expectedEdge.Kind || persisted.ScriptVersion != expectedEdge.ScriptVersion {
+	if persisted.ID != expectedEdge.ID || persisted.SourceNodeID != sourceID || persisted.TargetNodeID != newTargetID || persisted.Kind != expectedEdge.Kind || persisted.SourceVersion != expectedEdge.SourceVersion {
 		t.Fatalf("persisted edge = %+v", persisted)
 	}
 
@@ -411,5 +411,86 @@ func TestWorkflowHandlerValidation(t *testing.T) {
 	}
 	if _, err := h.SelectNode("", ""); err == nil || !strings.Contains(err.Error(), "不能为空") {
 		t.Fatalf("SelectNode error = %v", err)
+	}
+}
+
+func TestWorkflowHandlerConnectSlotReconnectAndSetEdgeSourceVersion(t *testing.T) {
+	h, projects := newWorkflowHandlerWithProjectService(t)
+	projectID := activeProjectID(t, h)
+	imgReceipt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "image", Title: "参考图"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vidReceipt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "video_gen", Title: "视频生成"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vid2Receipt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "video_gen", Title: "视频生成 B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.ConnectSlot(ConnectRequest{
+		ProjectID: projectID, SourceNodeID: imgReceipt.NodeID, SourcePort: "default",
+		TargetNodeID: vidReceipt.NodeID, EdgeRole: valueobject.EdgeRoleFirstFrame,
+	}); err != nil {
+		t.Fatalf("ConnectSlot error = %v", err)
+	}
+	if _, err := h.ConnectSlot(ConnectRequest{
+		ProjectID: projectID, SourceNodeID: vidReceipt.NodeID, SourcePort: "default",
+		TargetNodeID: vid2Receipt.NodeID, EdgeRole: valueobject.EdgeRoleFirstFrame,
+	}); !errors.Is(err, workflow.ErrNodeConnectionInvalid) {
+		t.Fatalf("ConnectSlot incompatible source error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+	if _, err := h.ConnectSlot(ConnectRequest{
+		ProjectID: "p_other", SourceNodeID: imgReceipt.NodeID, SourcePort: "default",
+		TargetNodeID: vidReceipt.NodeID, EdgeRole: valueobject.EdgeRoleLastFrame,
+	}); !errors.Is(err, workflow.ErrProjectChanged) {
+		t.Fatalf("ConnectSlot wrong project error = %v, want PROJECT_CHANGED", err)
+	}
+
+	view, err := h.service.WorkspaceView(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Project.Edges) != 1 || view.Project.Edges[0].EdgeRole != valueobject.EdgeRoleFirstFrame {
+		t.Fatalf("slot edges = %+v", view.Project.Edges)
+	}
+	edge := view.Project.Edges[0]
+	if _, err := h.ConnectSlot(ConnectRequest{
+		ProjectID: "../bad", SourceNodeID: imgReceipt.NodeID, SourcePort: "default",
+		TargetNodeID: vidReceipt.NodeID, EdgeRole: valueobject.EdgeRoleLastFrame,
+	}); !errors.Is(err, valueobject.ErrInvalidID) {
+		t.Fatalf("ConnectSlot invalid projectId error = %v, want INVALID_ID", err)
+	}
+	if _, err := h.ReconnectTarget(ReconnectTargetRequest{
+		ProjectID: "../bad", ExpectedEdge: edge, TargetNodeID: vid2Receipt.NodeID, EdgeRole: valueobject.EdgeRoleReferenceImage,
+	}); !errors.Is(err, valueobject.ErrInvalidID) {
+		t.Fatalf("ReconnectTarget invalid projectId error = %v, want INVALID_ID", err)
+	}
+	if _, err := h.SetEdgeSourceVersion(edge.ID, 0, "../bad"); !errors.Is(err, valueobject.ErrInvalidID) {
+		t.Fatalf("SetEdgeSourceVersion invalid projectId error = %v, want INVALID_ID", err)
+	}
+	if _, err := h.Disconnect(edge.ID, "../bad"); !errors.Is(err, valueobject.ErrInvalidID) {
+		t.Fatalf("Disconnect invalid projectId error = %v, want INVALID_ID", err)
+	}
+	if _, err := h.ReconnectTarget(ReconnectTargetRequest{
+		ProjectID: projectID, ExpectedEdge: edge, TargetNodeID: vid2Receipt.NodeID, EdgeRole: valueobject.EdgeRoleReferenceImage,
+	}); err != nil {
+		t.Fatalf("ReconnectTarget slot error = %v", err)
+	}
+	if _, err := h.SetEdgeSourceVersion(edge.ID, 0, projectID); err != nil {
+		t.Fatalf("SetEdgeSourceVersion error = %v", err)
+	}
+	if _, err := h.SetEdgeSourceVersion(edge.ID, 1, projectID); !errors.Is(err, workflow.ErrSourceVersionNotFound) {
+		t.Fatalf("SetEdgeSourceVersion out-of-range error = %v, want SOURCE_VERSION_NOT_FOUND", err)
+	}
+
+	reopened, err := projects.Open(context.Background(), projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.Edges) != 1 || reopened.Edges[0].TargetNodeID != vid2Receipt.NodeID || reopened.Edges[0].EdgeRole != valueobject.EdgeRoleReferenceImage {
+		t.Fatalf("reopened slot edges = %+v", reopened.Edges)
 	}
 }

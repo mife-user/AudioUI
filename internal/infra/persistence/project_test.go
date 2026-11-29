@@ -220,11 +220,53 @@ func TestProjectStoreRejectsInvalidNodeSizes(t *testing.T) {
 
 func TestProjectStoreRejectsPreviousLayoutVersion(t *testing.T) {
 	layout := testLayout(t.TempDir())
-	project := sampleProject("p_previous")
-	project.Version = 2
-	writeJSONFileForTest(t, filepath.Join(layout.ProjectsDir, project.ID, "project.json"), project)
-	if _, err := NewProjectStore(layout).Load(context.Background(), project.ID); !errors.Is(err, ErrUnsupportedVersion) {
-		t.Fatalf("Load() error = %v, want ErrUnsupportedVersion", err)
+	for _, legacyVersion := range []int{2, valueobject.VersionedDAGProjectVersion} {
+		project := sampleProject(fmt.Sprintf("p_previous_v%d", legacyVersion))
+		project.Version = legacyVersion
+		writeJSONFileForTest(t, filepath.Join(layout.ProjectsDir, project.ID, "project.json"), project)
+		if _, err := NewProjectStore(layout).Load(context.Background(), project.ID); !errors.Is(err, ErrUnsupportedVersion) {
+			t.Fatalf("Load(v%d) error = %v, want ErrUnsupportedVersion", legacyVersion, err)
+		}
+	}
+}
+
+func TestProjectStorePersistsV6MultimodalSlotsAndAssetVersions(t *testing.T) {
+	layout := testLayout(t.TempDir())
+	store := NewProjectStore(layout)
+	project := sampleProject("p_v6_slots")
+	project.Nodes = append(project.Nodes,
+		entity.Node{
+			ID: "n_img", Type: valueobject.NodeTypeImage, Title: "首帧图", Size: entity.DefaultNodeSize(valueobject.NodeTypeImage),
+			AssetVersions: []entity.AssetVersion{{N: 1, ArtifactID: "sha256:img_manifest_1", RunID: "r_img_1"}},
+			Rounds:        []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_vgen", Type: valueobject.NodeTypeVideoGen, Title: "生成视频", Size: entity.DefaultNodeSize(valueobject.NodeTypeVideoGen),
+			AssetVersions: []entity.AssetVersion{{N: 1, ArtifactID: "sha256:vid_manifest_1", TaskID: "t_vid_1"}},
+			Rounds:        []entity.Round{},
+		},
+	)
+	project.Edges = append(project.Edges,
+		entity.Edge{
+			ID: "e_first", SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+			TargetNodeID: "n_vgen", Kind: entity.EdgeKindConnection, EdgeRole: valueobject.EdgeRoleFirstFrame, SourceVersion: 1,
+		},
+		entity.Edge{
+			ID: "e_last", SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+			TargetNodeID: "n_vgen", Kind: entity.EdgeKindConnection, EdgeRole: valueobject.EdgeRoleLastFrame, SourceVersion: 1,
+		},
+	)
+	if err := store.Create(context.Background(), project); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load(context.Background(), project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Version != valueobject.MultimodalDAGProjectVersion || len(loaded.Edges) != 2 ||
+		loaded.Edges[0].EdgeRole != valueobject.EdgeRoleFirstFrame || loaded.Edges[1].EdgeRole != valueobject.EdgeRoleLastFrame ||
+		loaded.Edges[0].SourceVersion != 1 || len(loaded.Nodes[1].AssetVersions) != 1 || loaded.Nodes[2].AssetVersions[0].TaskID != "t_vid_1" {
+		t.Fatalf("loaded v6 project = %+v", loaded)
 	}
 }
 

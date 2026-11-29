@@ -4,12 +4,12 @@
 
 ## 项目速览
 
-AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：基于 Go v5 显式边 DAG 与本地 Agent/MCP 运行时，已验收 M2 本地脚本与画布交互基础，当前围绕 RM-020 推进「生成式视频节点（如 Seedance）+ 音频时间戳对齐 + Web 声明式帧组件合成与自检闭环 + 工作台内一键输出完整 MP4」方案。
+AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：工程格式已演进为 Go v6 多模态显式边 DAG（搭配本地 Agent/MCP 运行时），已验收 M2 本地脚本与画布交互基础，当前围绕 RM-020 推进「生成式视频节点（如 Seedance）+ 音频时间戳对齐 + Web 声明式帧组件合成与自检闭环 + 工作台内一键输出完整 MP4」方案。
 
 - 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收；M2 后工作台优化（U1～U7、U9、U10～U25）及代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；U8 已按离线能力核对范围完成（WebSearch 未接入、`AC-U-18` 仍未验收）。整体优先级以[路线图](docs/dev/roadmap.md)为准。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：存量画布优化与 Q-0～Q-7 验收事实见[计划总导航](docs/plans/README.md)；RM-020 视频工作台分阶段方案草案见[视频工作台方案](docs/plans/active/video-generation-workbench-plan.md)（5 项核心方向及 `V1-1` v6 字段契约已确认，其余细则待评审，尚未实现代码）；RM-019 云端仍待评估。
+- 当前目标：存量画布优化与 Q-0～Q-7 验收事实见[计划总导航](docs/plans/README.md)；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`），`V1-2` 及后续模块尚未实现；RM-019 云端仍待评估。
 
 ## 开工前必读
 

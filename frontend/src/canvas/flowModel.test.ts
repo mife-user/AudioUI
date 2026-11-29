@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Edge, Node, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
-import { OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import { EdgeRole, OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
 import { buildFlowEdges, buildFlowModel, deriveHighlightedPath, inputHandleId, nodeHandleLayoutKey, outputHandleId } from './flowModel'
 
 function makeNode(id: string, type: string, parent = '', overrides: Partial<Node> = {}): Node {
@@ -24,9 +24,11 @@ function snapshot(nodes: Node[], activeNodeId = 'n_prompt'): WorkspaceSnapshot {
   const edges: Edge[] = nodes.filter((node) => node.parent && byId.has(node.parent)).map((node) => ({
     id: `edge-${node.parent}-${node.id}`,
     sourceNodeId: node.parent ?? '',
+    sourcePort: 'default',
     targetNodeId: node.id,
     kind: node.candidateSource?.topicNodeId === node.parent ? 'candidate_source' : 'connection',
-    scriptVersion: 0,
+    edgeRole: EdgeRole.EdgeRoleDefault,
+    sourceVersion: 0,
   }))
   const nodePaths: Record<string, string[]> = {}
   for (const node of nodes) {
@@ -194,9 +196,9 @@ describe('flowModel', () => {
     const graph = snapshot([topic, candidate, prompt, agent, script], agent.id)
     graph.lockedNodeIds = []
     graph.edges = [
-      { id: 'e_candidate', sourceNodeId: topic.id, targetNodeId: candidate.id, kind: 'candidate_source', scriptVersion: 0 },
-      { id: 'z_prompt_agent', sourceNodeId: prompt.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'a_topic_agent', sourceNodeId: topic.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
+      { id: 'e_candidate', sourceNodeId: topic.id, sourcePort: 'default', targetNodeId: candidate.id, kind: 'candidate_source', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'z_prompt_agent', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'a_topic_agent', sourceNodeId: topic.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
     ]
     const model = buildFlowModel(graph, vi.fn())
     const edges = buildFlowEdges(model.nodes, graph.edges, undefined, {
@@ -364,8 +366,8 @@ describe('flowModel', () => {
     const agent = makeNode('n_agent', 'agent', 'n_unrelated')
     const view = snapshot([prompt, script, agent], agent.id)
     view.edges = [
-      { id: 'edge_a', sourceNodeId: prompt.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'edge_b', sourceNodeId: script.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
+      { id: 'edge_a', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'edge_b', sourceNodeId: script.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
     ]
     view.nodePaths = {}
     view.chains = [{ id: 'c_n_agent', tailNodeId: agent.id, path: [], nodeIds: [prompt.id, script.id, agent.id], ambiguous: true, label: '汇合', status: 'idle' }]
@@ -392,10 +394,25 @@ describe('flowModel', () => {
     const second = makeNode('n_script_b', 'script')
     const view = snapshot([agent, first, second])
     view.edges = [
-      { id: 'edge_a', sourceNodeId: agent.id, targetNodeId: first.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'edge_b', sourceNodeId: agent.id, targetNodeId: second.id, kind: 'connection', scriptVersion: 0 },
+      { id: 'edge_a', sourceNodeId: agent.id, sourcePort: 'default', targetNodeId: first.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'edge_b', sourceNodeId: agent.id, sourcePort: 'default', targetNodeId: second.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
     ]
     const data = buildFlowModel(view, vi.fn()).nodes.find((node) => node.id === agent.id)?.data
+    expect(data?.outputScript).toBeUndefined()
+    expect(data?.outputAmbiguous).toBe(true)
+  })
+
+  it('deduplicates outputScripts when an Agent connects to the same Script over parallel sourcePorts', () => {
+    const agent = makeNode('n_agent', 'agent')
+    const script = makeNode('n_script', 'script')
+    const view = snapshot([agent, script])
+    view.edges = [
+      { id: 'edge_a', sourceNodeId: agent.id, sourcePort: 'default', targetNodeId: script.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'edge_b', sourceNodeId: agent.id, sourcePort: 'alt', targetNodeId: script.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+    ]
+    const data = buildFlowModel(view, vi.fn()).nodes.find((node) => node.id === agent.id)?.data
+    expect(data?.outputScripts).toHaveLength(1)
+    expect(data?.outputScripts?.[0]?.id).toBe(script.id)
     expect(data?.outputScript).toBeUndefined()
     expect(data?.outputAmbiguous).toBe(true)
   })

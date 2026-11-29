@@ -62,7 +62,7 @@ export function CanvasEdgeRelationPopover({
               固定版本
               <select
                 aria-label={`为 ${relationSource.title} → ${relationTarget.title} 固定 Script 版本`}
-                value={relationEdge.scriptVersion ?? 0}
+                value={relationEdge.sourceVersion ?? 0}
                 disabled={relationDisabled || relationVersionSaving}
                 onChange={(event) => void onUpdateEdgeScriptVersion(relationEdge, Number(event.currentTarget.value))}
               >

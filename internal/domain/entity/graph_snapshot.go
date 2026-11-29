@@ -15,7 +15,7 @@ func (g *Graph) SnapshotForRunWithInputs(nodeID string, inputEdgeIDs []string) (
 }
 
 func (g *Graph) SnapshotForRunWithOptions(nodeID string, options RunStartOptions) (RunExecutionSnapshot, error) {
-	if g.project.Version >= valueobject.ProjectFileVersion {
+	if g.project.Version >= valueobject.VersionedDAGProjectVersion {
 		target, ok := g.Node(nodeID)
 		if !ok {
 			return RunExecutionSnapshot{}, fmt.Errorf("%w: %s", ErrGraphNodeNotFound, nodeID)

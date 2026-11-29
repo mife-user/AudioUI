@@ -37,6 +37,18 @@ func DefaultNodeSize(nodeType valueobject.NodeType) NodeSize {
 		return NodeSize{Width: 235, Height: 165}
 	case valueobject.NodeTypeScript:
 		return NodeSize{Width: 270, Height: 205}
+	case valueobject.NodeTypeStoryboard:
+		return NodeSize{Width: 300, Height: 240}
+	case valueobject.NodeTypeImage:
+		return NodeSize{Width: 260, Height: 210}
+	case valueobject.NodeTypeImageGen:
+		return NodeSize{Width: 280, Height: 230}
+	case valueobject.NodeTypeAudio:
+		return NodeSize{Width: 280, Height: 210}
+	case valueobject.NodeTypeVideoGen:
+		return NodeSize{Width: 300, Height: 250}
+	case valueobject.NodeTypeVideoCompose:
+		return NodeSize{Width: 320, Height: 260}
 	default:
 		return NodeSize{}
 	}
@@ -90,6 +102,15 @@ type ScriptVersion struct {
 	RunID      string `json:"runId"`
 }
 
+// AssetVersion records one immutable Manifest artifact version for a
+// multimodal node (storyboard, image, image_gen, audio, video_gen, video_compose).
+type AssetVersion struct {
+	N          int    `json:"n"`
+	ArtifactID string `json:"artifactId"`
+	RunID      string `json:"runId,omitempty"`
+	TaskID     string `json:"taskId,omitempty"`
+}
+
 type ScriptVersionDetail struct {
 	NodeID  string        `json:"nodeId"`
 	Version ScriptVersion `json:"version"`
@@ -97,11 +118,33 @@ type ScriptVersionDetail struct {
 }
 
 type Edge struct {
-	ID            string `json:"id"`
-	SourceNodeID  string `json:"sourceNodeId"`
-	TargetNodeID  string `json:"targetNodeId"`
-	Kind          string `json:"kind"`
-	ScriptVersion int    `json:"scriptVersion"`
+	ID            string               `json:"id"`
+	SourceNodeID  string               `json:"sourceNodeId"`
+	SourcePort    string               `json:"sourcePort"`
+	TargetNodeID  string               `json:"targetNodeId"`
+	Kind          string               `json:"kind"`
+	EdgeRole      valueobject.EdgeRole `json:"edgeRole"`
+	SourceVersion int                  `json:"sourceVersion"`
+}
+
+func (e Edge) NormalizedSourcePort() string {
+	if e.SourcePort == "" {
+		return valueobject.DefaultEdgePort
+	}
+	return e.SourcePort
+}
+
+func (e Edge) NormalizedRole() valueobject.EdgeRole {
+	if e.EdgeRole == "" {
+		return valueobject.EdgeRoleDefault
+	}
+	return e.EdgeRole
+}
+
+func (e Edge) WithDefaults() Edge {
+	e.SourcePort = e.NormalizedSourcePort()
+	e.EdgeRole = e.NormalizedRole()
+	return e
 }
 
 const (
@@ -118,6 +161,7 @@ type Node struct {
 	WorkspaceRootID string               `json:"workspaceRootId,omitempty"`
 	CandidateSource *CandidateSource     `json:"candidateSource,omitempty"`
 	ScriptVersions  []ScriptVersion      `json:"scriptVersions,omitempty"`
+	AssetVersions   []AssetVersion       `json:"assetVersions,omitempty"`
 	Position        Position             `json:"position"`
 	Size            NodeSize             `json:"size"`
 	Collapsed       bool                 `json:"collapsed,omitempty"`
@@ -125,6 +169,38 @@ type Node struct {
 	Rounds          []Round              `json:"rounds"`
 	Locked          bool                 `json:"locked"`
 	Stale           bool                 `json:"stale"`
+}
+
+// OutputVersionCount reports how many immutable output versions the node has
+// and whether the node supports per-edge SourceVersion binding.
+func (n Node) OutputVersionCount() (int, bool) {
+	if n.Type == valueobject.NodeTypeScript {
+		return len(n.ScriptVersions), true
+	}
+	if n.Type.IsMultimodal() {
+		return len(n.AssetVersions), true
+	}
+	return 0, false
+}
+
+// OutputVersionArtifactID returns the artifact ID for a 1-based version number.
+func (n Node) OutputVersionArtifactID(version int) (string, bool) {
+	if version <= 0 {
+		return "", false
+	}
+	if n.Type == valueobject.NodeTypeScript {
+		if version > len(n.ScriptVersions) {
+			return "", false
+		}
+		return n.ScriptVersions[version-1].ArtifactID, true
+	}
+	if n.Type.IsMultimodal() {
+		if version > len(n.AssetVersions) {
+			return "", false
+		}
+		return n.AssetVersions[version-1].ArtifactID, true
+	}
+	return "", false
 }
 
 // Project is the persisted project.json document. Chains are derived views
@@ -171,6 +247,7 @@ func (n Node) Clone() Node {
 		clone.CandidateSource = &source
 	}
 	clone.ScriptVersions = append([]ScriptVersion(nil), n.ScriptVersions...)
+	clone.AssetVersions = append([]AssetVersion(nil), n.AssetVersions...)
 	if n.Params.Constraints != nil {
 		constraints := *n.Params.Constraints
 		clone.Params.Constraints = &constraints

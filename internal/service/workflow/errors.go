@@ -22,6 +22,7 @@ var (
 	ErrNotInChain               = errors.New("NOT_IN_CHAIN")
 	ErrCandidateInvalid         = errors.New("CANDIDATE_INVALID")
 	ErrScriptVersionNotFound    = errors.New("SCRIPT_VERSION_NOT_FOUND")
+	ErrSourceVersionNotFound    = errors.New("SOURCE_VERSION_NOT_FOUND")
 	ErrScriptVersionCorrupt     = errors.New("SCRIPT_VERSION_CORRUPT")
 	ErrUnknownNodeType          = errors.New("UNKNOWN_NODE_TYPE")
 	ErrInvalidPosition          = errors.New("INVALID_POSITION")

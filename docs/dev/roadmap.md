@@ -4,7 +4,7 @@
 |---|---|
 | 版本 | 0.1.0 |
 | 状态 | 草案 |
-| 最后更新 | 2026-11-28 |
+| 最后更新 | 2026-11-29 |
 | 适用对象 | 产品、开发、设计 |
 | 关联 | [开发流程](process.md)、[PRD](../prd.md)、[验收标准](../acceptance.md)、[版本管理](../release/versioning.md) |
 
@@ -509,3 +509,4 @@ M2-11A 已验收；M2-11B 工程格式与图领域模型已于 2026-11-06 验收
 | 2026-11-17 | Q-7 用户验收通过 | 用户确认函数注释与 Agent 控制台样式代码收口验收通过；代码质量专项 Q-0～Q-7 出口完成，M3 仍未开始。证据见 `evidence/q7-function-comments-css-ownership.md`。 |
 | 2026-11-28 | 用户确认 RM-020 混合视频生成工作台 5 项核心方向，起草分阶段方案草案 | 明确渐进演进 v5 DAG、Web 声明式帧组件 + FFmpeg 合成与自检闭环、分阶段接入 Seedance 等生成节点、配音与时间戳对齐、工作台直接一键出完整成片 MP4；新增 `video-generation-workbench-plan.md`、`ADR-032`、`AC-V-01～10` 及 PRD `1.7`，尚未实现代码，不回改既有验收事实。 |
 | 2026-11-28 | 拣选收口 Q-4～Q-7 至主线基线并确认 RM-020 V1-1 v6 字段契约 | 将本地已通过用户验收的 Q-4～Q-7 实现、测试与自检证据收口至主线工作树（不含 U8 WebSearch 与旧 M3 提交），前后端代码质量专项出口完成；用户同时确认 `V1-1` 工程格式 v6 持久化字段契约（`Edge` 采用 `sourcePort + edgeRole + sourceVersion`，默认 `"default"`；新多模态节点采用通用 `assetVersions`，`Script` 保留 `scriptVersions`）。 |
+| 2026-11-29 | RM-020 V1-1 工程格式 v6 多模态图模型实现与离线自检完成，待用户验收 | 按已确认的 `V1-1` 契约完成工程格式 v6（拒载 v1–v5）、11 类 `NodeType`、9 种 `EdgeRole`、`(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 多槽位唯一键、`AssetVersion`、`SnapshotMultimodalInputs`、`ConnectSlot`/`ReconnectTargetSlot`/`SetEdgeSourceVersion`、Wails TS 绑定及前端类型/尺寸/夹具最小对齐；Go 与前端离线门禁通过（不替代用户验收，`V1-2` 及后续未开始），详见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`。 |

@@ -27,7 +27,27 @@ export interface AppConfig {
 }
 
 /**
- * NodeType is the closed set of node types supported by M2.
+ * EdgeRole identifies the target input slot role on a graph edge.
+ */
+export enum EdgeRole {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    EdgeRoleDefault = "default",
+    EdgeRolePrompt = "prompt",
+    EdgeRoleFirstFrame = "first_frame",
+    EdgeRoleLastFrame = "last_frame",
+    EdgeRoleReferenceImage = "reference_image",
+    EdgeRoleReferenceAudio = "reference_audio",
+    EdgeRoleReferenceVideo = "reference_video",
+    EdgeRoleTimelineClip = "timeline_clip",
+    EdgeRoleAudioTrack = "audio_track",
+};
+
+/**
+ * NodeType is the set of node types supported by the workflow graph.
  */
 export enum NodeType {
     /**
@@ -40,6 +60,12 @@ export enum NodeType {
     NodeTypePrompt = "prompt",
     NodeTypeAgent = "agent",
     NodeTypeScript = "script",
+    NodeTypeStoryboard = "storyboard",
+    NodeTypeImage = "image",
+    NodeTypeImageGen = "image_gen",
+    NodeTypeAudio = "audio",
+    NodeTypeVideoGen = "video_gen",
+    NodeTypeVideoCompose = "video_compose",
 };
 
 /**

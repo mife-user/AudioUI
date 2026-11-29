@@ -3,7 +3,7 @@
 > **先看这页，再按任务进入相应文档。** M2 已于 2026-11-08 通过用户整体验收；M2 后、M3 前的工作台交互优化 U1～U25 已完成各自已确认范围，U8 仅完成离线能力核对、WebSearch 未接入且 AC-U-18 未验收，U9 页面验收已完成。独立代码质量前置专项 Q-0～Q-7 均已通过用户验收，专项出口完成；M3 尚未开始，状态以[路线图](dev/roadmap.md)为准。
 >
 > - [当前计划与阶段计划总览](plans/README.md)
-> - [待评审方案：专攻视频生成的混合节点与一键成片方案（RM-020）](plans/active/video-generation-workbench-plan.md)（5 项核心方向与 `V1-1` v6 字段契约已由用户确认，其余细则待评审；尚未实施代码）
+> - [待评审方案：专攻视频生成的混合节点与一键成片方案（RM-020）](plans/active/video-generation-workbench-plan.md)（5 项核心方向与 `V1-1` v6 字段契约已确认；`V1-1` 代码与离线自检已完成、待用户验收，`V1-2` 及后续子任务未开始）
 > - [当前工作计划：画布、节点与 Agent 交互优化](plans/active/canvas-workbench-optimization-plan.md)
 > - [已评审代码质量计划：前后端优化与精简函数注释](plans/active/code-quality-optimization-plan.md)（独立维护专项及 M3 启动前置；Q-0～Q-7 均已通过用户验收，专项出口完成）
 > - [M2 阶段任务手册](plans/stages/M2/m2-workplan.md)
@@ -13,7 +13,7 @@
 | 你要查看 | 文档 |
 |---|---|
 | 当前阶段、优先级、暂缓项 | [开发路线图](dev/roadmap.md) |
-| 视频工作台重定位方案（RM-020） | [混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)（草案，待评审；未实现） |
+| 视频工作台重定位方案（RM-020） | [混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)（`V1-1` 代码与离线自检完成，待用户验收；`V1-2～V4` 待推进/评审） |
 | AI 视频业务与混合方向调研 | [RM-020 视频生产调研](dev/ai-video-workflow-research.md)（方向与外部边界已同步，视频实现待评审） |
 | M2 各任务状态与验收入口 | [M2 逐任务执行手册](plans/stages/M2/m2-workplan.md) |
 | 当前待评审或待补验收计划 | [计划导航](plans/README.md) |
@@ -54,6 +54,7 @@
 - 前后端代码质量专项 Q-6a：[前端 API 类型与错误边界自检记录](dev/evidence/q6a-api-boundaries.md)（用户于 2026-11-17 验收通过）。
 - 前后端代码质量专项 Q-6b：[前端桥接与异步请求协调自检记录](dev/evidence/q6b-frontend-async-coordination.md)（用户于 2026-11-17 验收通过）。
 - 前后端代码质量专项 Q-7：[函数注释与样式代码收口自检记录](dev/evidence/q7-function-comments-css-ownership.md)（用户已验收通过）。
+- RM-020 `V1-1` 工程格式 v6 多模态图模型：[实现与离线自检记录](dev/evidence/v1-1-multimodal-graph-v6.md)（代码与离线门禁完成，**待用户验收**）。
 - 既有阶段自检与验收记录按编号存放在 [`dev/evidence/`](dev/evidence/m2.md)；M2-13 汇总见 [M2 集成证据](dev/evidence/m2.md)。
 - 其它历史原型、诊断示意按主题存放于 `design/`，历史验收截图与记录存放于 `dev/evidence/`。
 

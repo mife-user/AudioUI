@@ -8,6 +8,12 @@ const DEFAULT_NODE_SIZE = {
   prompt: { width: 280, height: 230 },
   agent: { width: 235, height: 165 },
   script: { width: 270, height: 205 },
+  storyboard: { width: 300, height: 240 },
+  image: { width: 260, height: 210 },
+  image_gen: { width: 280, height: 230 },
+  audio: { width: 280, height: 210 },
+  video_gen: { width: 300, height: 250 },
+  video_compose: { width: 320, height: 260 },
 } as const
 
 type NodeKind = keyof typeof DEFAULT_NODE_SIZE

@@ -159,7 +159,7 @@ func (s *Service) GetTopicCandidates(ctx context.Context, nodeID, expectedProjec
 		if s.opts.CandidateReader == nil {
 			return fmt.Errorf("%w: candidate source unavailable", ErrCandidateInvalid)
 		}
-		if project.Version < valueobject.ProjectFileVersion {
+		if project.Version < valueobject.VersionedDAGProjectVersion {
 			candidates, err = s.opts.CandidateReader.Read(ctx, project.ID, *node)
 		} else {
 			candidates = make([]entity.TopicCandidate, 0)

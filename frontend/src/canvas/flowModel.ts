@@ -299,7 +299,7 @@ export function buildFlowModel(
     incomingCount.set(edge.targetNodeId, (incomingCount.get(edge.targetNodeId) ?? 0) + 1)
     const sourceNode = projectNodeById.get(edge.sourceNodeId)
     const targetNode = projectNodeById.get(edge.targetNodeId)
-    if (edge.kind === 'connection' && targetNode?.type === 'agent' && sourceNode) {
+    if (edge.kind === 'connection' && (edge.edgeRole || 'default') === 'default' && targetNode?.type === 'agent' && sourceNode) {
       let role: RunInputOption['role'] = 'unsupported'
       if (sourceNode.type === 'prompt') role = 'task'
       else if (sourceNode.type === 'candidate') role = 'candidate'
@@ -327,7 +327,9 @@ export function buildFlowModel(
     }
     if (sourceNode?.type === 'agent' && targetNode?.type === 'script') {
       const scripts = scriptsByAgent.get(sourceNode.id) ?? []
-      scripts.push(targetNode)
+      if (!scripts.some((item) => item.id === targetNode.id)) {
+        scripts.push(targetNode)
+      }
       scriptsByAgent.set(sourceNode.id, scripts)
     }
   }

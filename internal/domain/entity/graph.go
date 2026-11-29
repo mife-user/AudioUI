@@ -3,6 +3,7 @@ package entity
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"audio-ui/internal/domain/valueobject"
 )
@@ -13,6 +14,8 @@ var (
 	ErrNodeConnectionInvalid = errors.New("NODE_CONNECTION_INVALID")
 	ErrOutputBindingConflict = errors.New("OUTPUT_BINDING_CONFLICT")
 	ErrScriptVersionUnbound  = errors.New("SCRIPT_VERSION_UNBOUND")
+	ErrSourceVersionUnbound  = errors.New("SOURCE_VERSION_UNBOUND")
+	ErrSlotInputInvalid      = errors.New("SLOT_INPUT_INVALID")
 	ErrRunGraphUnsupported   = errors.New("RUN_GRAPH_UNSUPPORTED")
 	ErrPromptTaskEmpty       = errors.New("PROMPT_TASK_EMPTY")
 	ErrWorkspaceRootMismatch = errors.New("WORKSPACE_ROOT_MISMATCH")
@@ -67,8 +70,12 @@ func NewGraph(project *Project) (*Graph, error) {
 			return nil, fmt.Errorf("%w: duplicate edge id %q", ErrGraphInvalid, edge.ID)
 		}
 		graph.edges[edge.ID] = edge
-		graph.children[edge.SourceNodeID] = append(graph.children[edge.SourceNodeID], edge.TargetNodeID)
-		graph.parents[edge.TargetNodeID] = append(graph.parents[edge.TargetNodeID], edge.SourceNodeID)
+		if !slices.Contains(graph.children[edge.SourceNodeID], edge.TargetNodeID) {
+			graph.children[edge.SourceNodeID] = append(graph.children[edge.SourceNodeID], edge.TargetNodeID)
+		}
+		if !slices.Contains(graph.parents[edge.TargetNodeID], edge.SourceNodeID) {
+			graph.parents[edge.TargetNodeID] = append(graph.parents[edge.TargetNodeID], edge.SourceNodeID)
+		}
 		graph.incoming[edge.TargetNodeID] = append(graph.incoming[edge.TargetNodeID], edge)
 		graph.outgoing[edge.SourceNodeID] = append(graph.outgoing[edge.SourceNodeID], edge)
 	}
@@ -81,11 +88,11 @@ func (g *Graph) Node(id string) (*Node, bool) {
 }
 
 func (g *Graph) Parent(id string) (*Node, bool) {
-	parents := g.parents[id]
-	if len(parents) != 1 {
+	incoming := g.incoming[id]
+	if len(incoming) != 1 {
 		return nil, false
 	}
-	parent, ok := g.nodes[parents[0]]
+	parent, ok := g.nodes[incoming[0].SourceNodeID]
 	return parent, ok
 }
 
@@ -113,6 +120,23 @@ func (g *Graph) Edge(id string) (Edge, bool) {
 func (g *Graph) EdgeBetween(sourceID, targetID string) (Edge, bool) {
 	for _, edge := range g.incoming[targetID] {
 		if edge.SourceNodeID == sourceID {
+			return edge, true
+		}
+	}
+	return Edge{}, false
+}
+
+func (g *Graph) EdgeBySlot(sourceID, sourcePort, targetID string, role valueobject.EdgeRole) (Edge, bool) {
+	if sourcePort == "" {
+		sourcePort = valueobject.DefaultEdgePort
+	}
+	if role == "" {
+		role = valueobject.EdgeRoleDefault
+	}
+	for _, edge := range g.incoming[targetID] {
+		if edge.SourceNodeID == sourceID &&
+			edge.NormalizedSourcePort() == sourcePort &&
+			edge.NormalizedRole() == role {
 			return edge, true
 		}
 	}
@@ -167,14 +191,14 @@ func (g *Graph) PathToRoot(id string) ([]string, error) {
 		}
 		visited[current] = true
 		path = append(path, current)
-		parents := g.parents[current]
-		if len(parents) == 0 {
+		incoming := g.incoming[current]
+		if len(incoming) == 0 {
 			break
 		}
-		if len(parents) > 1 {
+		if len(incoming) > 1 {
 			return nil, fmt.Errorf("%w: 节点 %s 存在多个上游，运行将在 U15 支持", ErrRunGraphUnsupported, current)
 		}
-		current = parents[0]
+		current = incoming[0].SourceNodeID
 	}
 	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 		path[i], path[j] = path[j], path[i]

@@ -16,6 +16,12 @@ const DEFAULT_NODE_SIZES: Record<SupportedNodeType, Node['size']> = {
   [NodeType.NodeTypePrompt]: { width: 280, height: 230 },
   [NodeType.NodeTypeAgent]: { width: 235, height: 165 },
   [NodeType.NodeTypeScript]: { width: 270, height: 205 },
+  [NodeType.NodeTypeStoryboard]: { width: 300, height: 240 },
+  [NodeType.NodeTypeImage]: { width: 260, height: 210 },
+  [NodeType.NodeTypeImageGen]: { width: 280, height: 230 },
+  [NodeType.NodeTypeAudio]: { width: 280, height: 210 },
+  [NodeType.NodeTypeVideoGen]: { width: 300, height: 250 },
+  [NodeType.NodeTypeVideoCompose]: { width: 320, height: 260 },
 }
 
 type NodeResizeHandlesProps = {

@@ -49,3 +49,21 @@ func TestNewIDRejectsEmptyPrefix(t *testing.T) {
 		t.Fatalf("error = %v, want ErrInvalidID", err)
 	}
 }
+
+func TestValidateEdgePort(t *testing.T) {
+	valid := []string{DefaultEdgePort, "main", "frame_0", "slot-1"}
+	for _, port := range valid {
+		if err := ValidateEdgePort(port); err != nil {
+			t.Fatalf("ValidateEdgePort(%q) error = %v", port, err)
+		}
+	}
+
+	invalid := []string{"", " ", " default", "default ", ".", "..", "Default", "a/b", `a\b`, "a:b", "con", strings.Repeat("p", MaxIDLength+1)}
+	for _, port := range invalid {
+		if err := ValidateEdgePort(port); err == nil {
+			t.Fatalf("ValidateEdgePort(%q) error = nil, want error", port)
+		} else if !errors.Is(err, ErrInvalidID) {
+			t.Fatalf("ValidateEdgePort(%q) error = %v, want ErrInvalidID", port, err)
+		}
+	}
+}

@@ -405,7 +405,7 @@ func TestReconnectTargetRejectsChangedEdgeIdentityFields(t *testing.T) {
 		"source":         func(edge *entity.Edge) { edge.SourceNodeID = "n_c" },
 		"target":         func(edge *entity.Edge) { edge.TargetNodeID = "n_c" },
 		"kind":           func(edge *entity.Edge) { edge.Kind = entity.EdgeKindCandidateSource },
-		"script version": func(edge *entity.Edge) { edge.ScriptVersion = 1 },
+		"source version": func(edge *entity.Edge) { edge.SourceVersion = 1 },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -437,7 +437,7 @@ func TestReconnectTargetPreservesScriptVersion(t *testing.T) {
 			for i := range project.Edges {
 				if project.Edges[i].ID == "e_n_c" {
 					project.Edges[i].SourceNodeID = "n_script"
-					project.Edges[i].ScriptVersion = version
+					project.Edges[i].SourceVersion = version
 				}
 			}
 			h := newHarness(t, project)
@@ -447,12 +447,12 @@ func TestReconnectTargetPreservesScriptVersion(t *testing.T) {
 				t.Fatal(err)
 			}
 			actual := edgeByID(t, updated, expected.ID)
-			if actual.SourceNodeID != expected.SourceNodeID || actual.TargetNodeID != "n_b" || actual.ScriptVersion != version {
+			if actual.SourceNodeID != expected.SourceNodeID || actual.TargetNodeID != "n_b" || actual.SourceVersion != version {
 				t.Fatalf("reconnected edge = %+v, want source %s, target n_b, version %d", actual, expected.SourceNodeID, version)
 			}
 
 			stale := expected
-			stale.ScriptVersion = 1 - version
+			stale.SourceVersion = 1 - version
 			before := h.session.project.Clone()
 			if _, err := h.service.ReconnectTarget(context.Background(), stale, "n_b", project.ID); !errors.Is(err, ErrEdgeConflict) {
 				t.Fatalf("changed Script version error = %v, want EDGE_CONFLICT", err)
@@ -963,5 +963,175 @@ func TestRunLockReleaseEventCarriesProjectAndLatestGraphRevision(t *testing.T) {
 	last := changes[len(changes)-1]
 	if last.projectID != h.session.project.ID || last.revision != h.session.project.Revision || last.reason != ChangeReasonRunLock {
 		t.Fatalf("run lock release event = %+v, project=%+v", last, h.session.project)
+	}
+}
+
+func TestV6AddNodeMultimodalTypesAndDefaults(t *testing.T) {
+	project := asProjectV6(baseProject())
+	h := newHarness(t, project)
+	cases := []struct {
+		nodeType valueobject.NodeType
+		wantSize entity.NodeSize
+	}{
+		{valueobject.NodeTypeStoryboard, entity.DefaultNodeSize(valueobject.NodeTypeStoryboard)},
+		{valueobject.NodeTypeImage, entity.DefaultNodeSize(valueobject.NodeTypeImage)},
+		{valueobject.NodeTypeImageGen, entity.DefaultNodeSize(valueobject.NodeTypeImageGen)},
+		{valueobject.NodeTypeAudio, entity.DefaultNodeSize(valueobject.NodeTypeAudio)},
+		{valueobject.NodeTypeVideoGen, entity.DefaultNodeSize(valueobject.NodeTypeVideoGen)},
+		{valueobject.NodeTypeVideoCompose, entity.DefaultNodeSize(valueobject.NodeTypeVideoCompose)},
+	}
+	for _, tc := range cases {
+		updated, err := h.service.AddNode(context.Background(), AddNodeInput{
+			ProjectID: project.ID, Type: tc.nodeType, Position: entity.Position{X: 100, Y: 100},
+		})
+		if err != nil {
+			t.Fatalf("AddNode(%s) error = %v", tc.nodeType, err)
+		}
+		created := updated.Nodes[len(updated.Nodes)-1]
+		if created.Type != tc.nodeType || created.Size != tc.wantSize || created.Title == "" {
+			t.Fatalf("created node = %+v, want type %s size %+v", created, tc.nodeType, tc.wantSize)
+		}
+	}
+}
+
+func TestV6ConnectSlotReconnectSlotAndSetEdgeSourceVersion(t *testing.T) {
+	project := asProjectV6(baseProject())
+	project.Nodes = append(project.Nodes,
+		entity.Node{
+			ID: "n_img", Type: valueobject.NodeTypeImage, Title: "参考图", Size: entity.DefaultNodeSize(valueobject.NodeTypeImage),
+			AssetVersions: []entity.AssetVersion{
+				{N: 1, ArtifactID: "sha256:img_v1", RunID: "r_1"},
+				{N: 2, ArtifactID: "sha256:img_v2", RunID: "r_2"},
+			},
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_video_a", Type: valueobject.NodeTypeVideoGen, Title: "镜头 A", Size: entity.DefaultNodeSize(valueobject.NodeTypeVideoGen),
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_video_b", Type: valueobject.NodeTypeVideoGen, Title: "镜头 B", Size: entity.DefaultNodeSize(valueobject.NodeTypeVideoGen),
+			Rounds: []entity.Round{},
+		},
+	)
+	h := newHarness(t, project)
+
+	updated, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_video_a", EdgeRole: valueobject.EdgeRoleFirstFrame,
+	})
+	if err != nil {
+		t.Fatalf("ConnectSlot(first_frame) error = %v", err)
+	}
+	firstEdge := updated.Edges[len(updated.Edges)-1]
+	if firstEdge.SourcePort != valueobject.DefaultEdgePort || firstEdge.EdgeRole != valueobject.EdgeRoleFirstFrame || firstEdge.SourceVersion != 2 {
+		t.Fatalf("first_frame edge = %+v", firstEdge)
+	}
+
+	// Parallel slot between the same pair of nodes succeeds.
+	updated, err = h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_video_a", EdgeRole: valueobject.EdgeRoleLastFrame,
+	})
+	if err != nil {
+		t.Fatalf("ConnectSlot(last_frame) error = %v", err)
+	}
+	if len(updated.Edges) != len(project.Edges)+2 {
+		t.Fatalf("edge count = %d, want %d", len(updated.Edges), len(project.Edges)+2)
+	}
+
+	// Duplicate same slot is idempotent without incrementing revision.
+	revBeforeDup := updated.Revision
+	dup, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_video_a", EdgeRole: valueobject.EdgeRoleFirstFrame,
+	})
+	if err != nil || dup.Revision != revBeforeDup {
+		t.Fatalf("duplicate slot connect err=%v rev=%d want=%d", err, dup.Revision, revBeforeDup)
+	}
+
+	// Unsupported slot role on target is rejected.
+	if _, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_a", EdgeRole: valueobject.EdgeRoleFirstFrame,
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("unsupported edgeRole error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+	// Incompatible source node type on named slot is rejected.
+	if _, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_a", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_video_a", EdgeRole: valueobject.EdgeRoleFirstFrame,
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("incompatible source type for first_frame error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+
+	// Appending v3 to n_img does not silently alter existing edges.
+	h.node(t, "n_img").AssetVersions = append(h.node(t, "n_img").AssetVersions, entity.AssetVersion{
+		N: 3, ArtifactID: "sha256:img_v3", RunID: "r_3",
+	})
+	if edgeByID(t, h.session.project, firstEdge.ID).SourceVersion != 2 {
+		t.Fatal("existing edge sourceVersion changed when upstream added v3")
+	}
+
+	// SetEdgeSourceVersion switches bound asset version and rejects out-of-range.
+	updated, err = h.service.SetEdgeSourceVersion(context.Background(), firstEdge.ID, 1, project.ID)
+	if err != nil || edgeByID(t, updated, firstEdge.ID).SourceVersion != 1 {
+		t.Fatalf("SetEdgeSourceVersion err=%v edge=%+v", err, edgeByID(t, updated, firstEdge.ID))
+	}
+	if _, err := h.service.SetEdgeSourceVersion(context.Background(), firstEdge.ID, 9, project.ID); !errors.Is(err, ErrSourceVersionNotFound) {
+		t.Fatalf("out-of-range sourceVersion error = %v, want SOURCE_VERSION_NOT_FOUND", err)
+	}
+
+	// ReconnectTargetSlot moves to another node + role while preserving SourceVersion, and rejects stale slot identity.
+	currentEdge := edgeByID(t, updated, firstEdge.ID)
+	updated, err = h.service.ReconnectTargetSlot(context.Background(), ReconnectTargetInput{
+		ProjectID: project.ID, ExpectedEdge: currentEdge, TargetNodeID: "n_video_b", EdgeRole: valueobject.EdgeRoleReferenceImage,
+	})
+	if err != nil {
+		t.Fatalf("ReconnectTargetSlot error = %v", err)
+	}
+	moved := edgeByID(t, updated, firstEdge.ID)
+	if moved.TargetNodeID != "n_video_b" || moved.EdgeRole != valueobject.EdgeRoleReferenceImage || moved.SourceVersion != 1 {
+		t.Fatalf("reconnected slot edge = %+v", moved)
+	}
+	if _, err := h.service.ReconnectTargetSlot(context.Background(), ReconnectTargetInput{
+		ProjectID: project.ID, ExpectedEdge: currentEdge, TargetNodeID: "n_video_b", EdgeRole: valueobject.EdgeRoleFirstFrame,
+	}); !errors.Is(err, ErrEdgeConflict) {
+		t.Fatalf("stale slot identity error = %v, want EDGE_CONFLICT", err)
+	}
+
+	// Same-target cross-slot reconnect works.
+	updated, err = h.service.ReconnectTargetSlot(context.Background(), ReconnectTargetInput{
+		ProjectID: project.ID, ExpectedEdge: moved, TargetNodeID: "n_video_b", EdgeRole: valueobject.EdgeRoleLastFrame,
+	})
+	if err != nil || edgeByID(t, updated, firstEdge.ID).EdgeRole != valueobject.EdgeRoleLastFrame {
+		t.Fatalf("same-target cross-slot reconnect err=%v edge=%+v", err, edgeByID(t, updated, firstEdge.ID))
+	}
+
+	// Reconnecting a default edge rejects incompatible named slot and normalizes empty default slot fields on ExpectedEdge.
+	defaultConnected, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_a", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_video_a", EdgeRole: valueobject.EdgeRoleDefault,
+	})
+	if err != nil {
+		t.Fatalf("ConnectSlot(n_a -> n_video_a default) error = %v", err)
+	}
+	promptEdge := defaultConnected.Edges[len(defaultConnected.Edges)-1]
+	if _, err := h.service.ReconnectTargetSlot(context.Background(), ReconnectTargetInput{
+		ProjectID: project.ID, ExpectedEdge: promptEdge, TargetNodeID: "n_video_a", EdgeRole: valueobject.EdgeRoleFirstFrame,
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("reconnect prompt to first_frame error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+	emptySlotExpected := promptEdge
+	emptySlotExpected.SourcePort = ""
+	emptySlotExpected.EdgeRole = ""
+	reconnectedDefault, err := h.service.ReconnectTargetSlot(context.Background(), ReconnectTargetInput{
+		ProjectID: project.ID, ExpectedEdge: emptySlotExpected, TargetNodeID: "n_video_b", EdgeRole: valueobject.EdgeRolePrompt,
+	})
+	if err != nil {
+		t.Fatalf("reconnect with empty default ExpectedEdge fields error = %v", err)
+	}
+	if got := edgeByID(t, reconnectedDefault, promptEdge.ID); got.TargetNodeID != "n_video_b" || got.EdgeRole != valueobject.EdgeRolePrompt {
+		t.Fatalf("reconnected default edge = %+v", got)
 	}
 }

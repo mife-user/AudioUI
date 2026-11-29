@@ -32,6 +32,7 @@ M2 图与提示词（M2-00～10 旧模型已验收；M2-11A 本地脚本目标�
 
 ### Added
 
+- RM-020 `V1-1` 工程格式 v6 多模态图模型与槽位契约（代码与离线自检完成，2026-11-29，**待用户验收**）：工程版本升为 v6（拒绝 v1–v5 并返回 `UNSUPPORTED_VERSION`），`NodeType` 扩展至 11 类（新增 `storyboard` / `image` / `image_gen` / `audio` / `video_gen` / `video_compose`），`Edge` 采用 `sourcePort + edgeRole + sourceVersion`（默认 `"default"`，唯一键 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)`）与通用 `AssetVersion`，新增多模态输入快照 `SnapshotMultimodalInputs`、`ConnectSlot` / `ReconnectTargetSlot` / `SetEdgeSourceVersion` 命令与 Wails 绑定，并同步更新前端类型、默认尺寸及测试夹具（不提前实现 `V1-4` 新节点卡片或槽位 Handle UI）；详见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`。
 - U8 本地 Agent 搜索能力离线核对按用户确认的范围完成（2026-11-16）：记录锁定 SDK 的 `WithTools` 映射、本机 CLI 与安装包的能力声明、AudioUI 当前未开放 `WebSearch` 的事实及通用权限策略；未修改代码、未接入搜索、未创建 Agent 会话或访问外网。AC-U-18 未验收，详见 `docs/dev/evidence/u8-agent-search-capability.md`。
 - U9（用户已确认最终页面验收通过）：新增 Vite 开发模式专用离线集成 fixture，覆盖工作台图、运行事件、权限、待确认 Script 和失败恢复；fixture 使用内存替身，不连接真实 Wails 工程/运行 API、Agent、用户工程或网络。前端 25 个测试文件 / 263 项、Go vet/test、typecheck、lint、token 检查、绑定生成、前端生产构建与离线 Wails 构建通过；AC-U-18 仍未验收，详见 `docs/dev/evidence/u9-integration-fixture.md`。
 - U21（用户于 2026-11-14 确认验收通过）：底边上箭头按需浮出仅包含真实节点链路的紧凑列表；悬停/聚焦展开，点击固定或关闭、点击外部关闭、Escape 回焦；选择只调用 `SelectNode`。移除快捷栏新建入口、计数/状态摘要和折叠持久化，不影响画布右键/键盘、节点内及 Agent 结果创建。定向 75 项、前端全量 236 项测试，Go vet/test、类型检查、lint、令牌检查、前端构建和离线 Wails 构建通过；用户于 2026-11-14 确认页面验收通过，助手未启动界面，见 `docs/dev/evidence/u21-chain-quickbar.md`。

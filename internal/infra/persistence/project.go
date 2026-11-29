@@ -260,6 +260,19 @@ func normalizeProject(project entity.Project) entity.Project {
 			project.Nodes[i].Rounds = []entity.Round{}
 		}
 	}
+	if project.Edges == nil {
+		project.Edges = []entity.Edge{}
+	}
+	if project.Version >= valueobject.MultimodalDAGProjectVersion {
+		for i := range project.Edges {
+			if project.Edges[i].SourcePort == "" {
+				project.Edges[i].SourcePort = valueobject.DefaultEdgePort
+			}
+			if project.Edges[i].EdgeRole == "" {
+				project.Edges[i].EdgeRole = valueobject.EdgeRoleDefault
+			}
+		}
+	}
 	return project
 }
 

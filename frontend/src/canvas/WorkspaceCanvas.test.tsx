@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Connection, Edge, NodeChange, NodeMouseHandler } from '@xyflow/react'
 import type { Node, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
-import { OutputKind } from '../../bindings/audio-ui/internal/domain/valueobject'
+import { EdgeRole, OutputKind } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { GraphAPI } from './graphApi'
 import { nodeHandleLayoutKey, type CanvasFlowNode } from './flowModel'
 import { WorkspaceCanvas } from './WorkspaceCanvas'
@@ -188,10 +188,10 @@ function makeSnapshot(): WorkspaceSnapshot {
     project: { id: 'p_test', name: '测试工程', revision: 2, activeNodeId: candidateA.id },
     nodes: [topicA, candidateA, topicB, candidateB, prompt, agent, draft],
     edges: [
-      { id: 'e_topic_a', sourceNodeId: topicA.id, targetNodeId: candidateA.id, kind: 'candidate_source', scriptVersion: 0 },
-      { id: 'e_topic_b', sourceNodeId: topicB.id, targetNodeId: candidateB.id, kind: 'candidate_source', scriptVersion: 0 },
-      { id: 'e_prompt', sourceNodeId: candidateB.id, targetNodeId: prompt.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'e_agent', sourceNodeId: prompt.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
+      { id: 'e_topic_a', sourceNodeId: topicA.id, sourcePort: 'default', targetNodeId: candidateA.id, kind: 'candidate_source', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'e_topic_b', sourceNodeId: topicB.id, sourcePort: 'default', targetNodeId: candidateB.id, kind: 'candidate_source', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'e_prompt', sourceNodeId: candidateB.id, sourcePort: 'default', targetNodeId: prompt.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'e_agent', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
     ],
     nodePaths: {
       [topicA.id]: [topicA.id],
@@ -301,7 +301,7 @@ describe('WorkspaceCanvas', () => {
     const nextSnapshot = {
       ...snapshot,
       edges: [...(snapshot.edges ?? []), {
-        id: 'e_candidate_agent', sourceNodeId: 'n_candidate_a', targetNodeId: 'n_agent', kind: 'connection', scriptVersion: 0,
+        id: 'e_candidate_agent', sourceNodeId: 'n_candidate_a', sourcePort: 'default', targetNodeId: 'n_agent', kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0,
       }],
     }
     rerender(<WorkspaceCanvas snapshot={nextSnapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />)
