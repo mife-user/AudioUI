@@ -1,6 +1,6 @@
 # AI 视频生产业务调研与方向
 
-> **状态**：用户确认优先评估“可控画面 + 按需生成式素材”的混合方向，继续使用现有 Claude Code 适配，不以自研 Agent 为前置条件；具体视频范围、供应商、工具、成本、输出契约和排期仍待 RM-020 评审。本文是调研与方向记录，**不表示视频能力已实现或验收**。
+> **状态**：2026-11-28 用户已确认专攻视频生成的 5 项核心架构方向（渐进演进 v5 DAG、Web 声明式帧组件 + FFmpeg 合成与自检闭环、分阶段接入 Seedance 等异步生成节点、配音与时间戳对齐、工作台内直接一键出完整成片 MP4），分阶段方案草案已沉淀至 [混合视频生成工作台方案](../plans/active/video-generation-workbench-plan.md) 与 [ADR-032](../decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。本文记录业务调研脉络与外部方案隔离边界，**不表示视频能力已实现或验收**。
 >
 > **调研边界**：2026-11-10 经用户授权联网检索公开官方资料。网页全文抓取因安全校验未通过，以下事实主要来自搜索服务返回的官方页面索引和摘要，并非逐页核验全文；未下载模型或依赖，未上传素材，未调用真实视频生成服务。型号能力、参数组合、费用、地区可用性、数据留存和许可须在选型时查阅最新版官方文档并按授权验证。
 
@@ -51,3 +51,13 @@ CapCut 的公开资料将脚本、分镜、场景生成、编辑、音频与导�
 6. [Runway：API 输出文件说明](https://docs.dev.runwayml.com/assets/outputs/)
 7. [Runway：API 价格说明](https://docs.dev.runwayml.com/guides/pricing/)
 8. [ComfyUI：Wan 视频生成示例](https://github.com/comfyanonymous/ComfyUI_examples/blob/master/wan/README.md)
+
+## 5. 2026-11-28 架构定调与外部方案边界
+
+1. **与外部编程式视频 Agent 方案的边界**：
+   - 在工程方法论上，仅吸收三项通用原则：① 用声明式时间线组件表达可控画面与轨道；② 音频与逐句/逐词时间戳先行，避免 Agent 盲剪时间轴；③ 在 Agent 提交前通过程序化渲染体检与关键帧视觉抽检构成「编写 → 自检 → 修正」闭环。
+   - **严格零抄袭与聚焦边界**：不照搬任何外部项目的源码、CLI 命令、专有协议或 3D/游戏渲染引擎路线；AudioUI 专攻视频生成，全部节点协议、帧组件原语（`runtime/video-sdk`）、MCP 自检工具与错误码体系均基于现有 Go + React + FFmpeg 架构从零独立设计。
+2. **生成式节点（Seedance 等）对多上游版本化 DAG 的天然契合**：
+   - 火山方舟 Seedance 等异步视频生成模型需要同时接收提示词、`first_frame`、`last_frame`、多张 `reference_image`（保持角色三视图/画风一致）及可选 `reference_audio`/`reference_video`，且每次生成耗时较长、存在“多版本抽卡对比”诉求。
+   - AudioUI 已验收的 v5 多上游 DAG 与按边固定版本模型可直接映射为显式输入槽位（`edgeRole`）与通用 `sourceVersion`：例如将前一镜 `video_gen` 产物的尾帧经显式 `image`（`extract_frame`）抽帧节点提取固化后，连入下一镜 `video_gen` 的 `first_frame` 槽位，并将每次抽卡成片流式固化至本地 CAS `artifacts/<sha256>/`，既解决云端临时链接过期问题，又能在纯聊天流难以驾驭的多镜头依赖场景中提供可视化编排优势。
+3. **下一步评审落点**：具体阶段拆解（`V1～V4`）、端口契约与待定选型见 [混合视频生成工作台方案](../plans/active/video-generation-workbench-plan.md)。

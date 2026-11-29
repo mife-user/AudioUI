@@ -1,12 +1,10 @@
 # AudioUI
 
-半成品，本意是想有个工作台让ai制作视频，但是发现这个根本没必要，于是决定停止浪费时间了。
+本地运行的、以节点图编排的 AI 视频生产工作台：基于 Go v5 显式边 DAG 与本地 Agent/MCP 运行时，目标是在一张无限画布上结合**生成式视频节点（如 Seedance）、配音与时间戳对齐、Web 声明式帧组件合成与自检闭环**，直接在工作台内一键输出完整 MP4 成片。
 
-本地运行的、以节点图编排的内容生产工作台。用户在一张无限画布上完成选题、提示词、Agent 生成、渲染、配音和导出，再把素材交给剪映成片。
-
-> **当前状态**：M0、M1 已验收，M2 已于 2026-11-08 通过用户整体验收；画布交互优化作为 M2 后、M3 前的独立工作批次进行中，M3 尚未开始。以[路线图](docs/dev/roadmap.md)为准。
+> **当前状态**：M0、M1 已验收，M2 已于 2026-11-08 通过用户整体验收；M2 后工作台交互优化（U1～U7、U9、U10～U25 已通过用户验收；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及后端代码质量专项 Q-0～Q-3 已通过验收，Q-4～Q-7 与原 M3 尚未开始。RM-020「混合视频生成与一键成片」分阶段方案草案已于 2026-11-28 起草，尚未实施代码。以[路线图](docs/dev/roadmap.md)为准。
 > **平台**：Windows 11 · 绿色版单 exe · 应用数据落在 exe 目录（Agent 自身凭据除外）。
-> **范围**：RM-018 本地脚本子范围已纳入并验收；RM-019 云端与 RM-020 视频仍待评估。
+> **范围**：RM-018 本地脚本子范围已纳入并验收；RM-019 云端待评估；RM-020 视频生成方案草案见[混合视频生成工作台方案](docs/plans/active/video-generation-workbench-plan.md)（待评审）。
 
 
 ---
@@ -15,7 +13,7 @@
 
 文档入口和分类索引统一在 [docs/README.md](docs/README.md)。查看当前进行中的计划、M2 阶段手册或已完成阶段计划，请从[计划导航](docs/plans/README.md)进入。
 
-常用入口：[当前工作计划](docs/plans/active/canvas-workbench-optimization-plan.md) · [M2 阶段任务手册](docs/plans/stages/M2/m2-workplan.md) · [路线图](docs/dev/roadmap.md) · [开发流程](docs/dev/process.md)。
+常用入口：[视频工作台重定位方案（草案）](docs/plans/active/video-generation-workbench-plan.md) · [当前工作计划](docs/plans/active/canvas-workbench-optimization-plan.md) · [M2 阶段任务手册](docs/plans/stages/M2/m2-workplan.md) · [路线图](docs/dev/roadmap.md) · [开发流程](docs/dev/process.md)。
 
 使用 Claude Code 开发时，先读 [CLAUDE.md](CLAUDE.md)。
 

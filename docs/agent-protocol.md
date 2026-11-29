@@ -17,6 +17,19 @@ v3 `ExecutionSnapshot` 保留 U15 行为；v4 快照在冻结工程 revision、�
 
 **U14 过渡方案（已通过用户验收）**：暂不扩展运行协议；仅在所有路径输入及绑定输出均满足旧单路径契约时构建既有冻结快照。无 Topic、多输入、无效类型组合或输出歧义在启动前明确拒绝，不丢弃输入、不启动上游；文件与 MCP 授权不扩大。新图下的结果事务及恢复校验真实边、候选来源和冻结输出绑定。多输入快照与工作区协议已由 U15 实现并通过验收；逐边版本属于 U16；详见 [ADR-030](decisions.md#u14-实施与运行过渡方案已通过用户验收)。
 
+### 视频合成质检闭环与受控分镜展开协议（RM-020 草案，未实现）
+
+> **状态**：草案（用户已确认 5 项核心方向，协议细则待评审；当前尚未实现代码，M2 既有限定范围不受影响）。完整方案见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+
+1. **只读/校验 MCP 闭环工具（面向 `video_compose` 运行期）**：
+   - `inspect_media_assets`：读取冻结快照授权的全部上游视频时长/分辨率及 `timing@1` 逐词毫秒时间戳，禁止访问快照外文件；run-scoped `read_artifact` 硬拒绝直接读取二进制媒体 blob（须改用本工具）。
+   - `verify_video_composition`：通过 Go 内嵌 `esbuild` 离线编译当前节点 `steps/<nodeId>/` 合成代码并运行抽样帧 DOM 几何测量、对比度计算及音视频流审计，返回带稳定错误码（`TEXT_OVERFLOW_OR_CLIPPED`、`SAFE_ZONE_VIOLATION`、`LOW_CONTRAST_TEXT`、`CLIP_DURATION_UNDERRUN`、`TIMING_OUT_OF_BOUNDS`、`AUDIO_LOUDNESS_ANOMALY`、`EXTERNAL_NETWORK_FORBIDDEN`）的结构化 JSON 报告。
+   - `render_diagnostic_frames`：输出指定帧号 PNG 至运行诊断目录供多模态视觉抽检。
+   - 提交门禁：`video_compose` Agent 必须修复全部 `blocker` 后方可调用 `reply(kind="video_composition")`；Go 服务端落盘前再次复验快照授权与无 `blocker` 状态。
+2. **受控分镜展开、目录隔离与直连生成节点**：
+   - `storyboard` 节点提交 `reply(kind="storyboard")` 后，依然**不向 Agent 开放通用写图工具**；仅当用户在 UI 审阅并确认后，由前端调用 Go 命令 `ExpandStoryboardSubgraph` 在单次事务中原子创建下游节点与带 `edgeRole` 的有向边。
+   - `video_gen`（如 Seedance）、`image_gen`（V4）与 `audio` 节点由 Go 后端端口直接执行确定性或异步 API 任务，不经 Claude CLI 会话中转；`RunGuard` 硬拒绝 Agent 读取或访问 `<exe>/tools/`（如 `ffmpeg.exe`）与 `<exe>/data/secrets.*`。
+
 ## M2-11～13 本地脚本目标协议（设计已验收；分阶段实现）
 
 > 本节是用户验收的 RM-018 本地脚本子范围设计。M2-11B 与 M2-11C（发送快照、上下文和运行授权）均已验收；M2-11D 受限结构化结果提交已于 2026-11-07 通过用户验收；M2-12A 前端工作台实现已于 2026-11-08 通过用户验收；M2-12B 前端确认/版本历史与叶子链已于 2026-11-08 通过用户验收（真实浏览器交互未执行）；M2-13 已于 2026-11-08 通过用户验收。M2-00～10 实际协议保留在下方章节；云端仍属 RM-019，视频仍属 RM-020。

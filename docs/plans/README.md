@@ -2,13 +2,21 @@
 
 > **状态以路线图为准**：[开发路线图](../dev/roadmap.md)。本目录按“当前待处理 / 阶段计划”分类，目录归类本身不代表计划已批准或纳入当前批次。
 
-## 当前待处理
+## 核心推进与待评审计划
 
 | 计划 | 状态 | 用途 |
 |---|---|---|
-| [画布、节点与 Agent 交互优化](active/canvas-workbench-optimization-plan.md) | U0 已确认；U1～U7、U10～U25 已按范围通过用户验收；U8 按离线核对范围完成；U9 fixture、自检、离线构建及用户最终页面验收完成；AC-U-18 未验收 | 包含多上游无环图、无 Topic 有效任务运行、版本引用及 Topic 新批次；U25 去除选中节点四角方块，已于 2026-11-15 通过用户验收。 |
-| [提示词节点拖动渲染问题](active/canvas-drag-rendering-fix-plan.md) | 实现与本地自检完成，待评审 | 015 受控复现修复记录；Wails/WebView2 专项未覆盖。 |
-| [前后端代码质量与精简函数注释](active/code-quality-optimization-plan.md) | 独立维护专项；Q-0～Q-3 已通过用户验收；Q-4～Q-7 未开始 | Q-0 恢复缺陷修正、Q-1 候选事务收口、Q-2 图与上下文职责拆分、Q-3 运行生命周期与安全边界整理的证据见 `docs/dev/evidence/` 对应记录。 |
+| [专攻视频生成的混合节点与一键成片方案（RM-020）](active/video-generation-workbench-plan.md) | 草案（5 项核心方向已由用户确认，细则待评审；尚未实施代码） | 聚焦视频生成与工作台内一键输出完整 MP4 成片：v6 多模态 DAG、Seedance 等异步生成节点、TTS/本地音频时间戳对齐、Web 帧组件运行时 + FFmpeg 合成与自检 MCP 闭环（`V1～V4`）。 |
+| [前后端代码质量与精简函数注释](active/code-quality-optimization-plan.md) | 独立维护专项；Q-0～Q-3 已通过用户验收；Q-4～Q-7 未开始 | 整理 Go/前端关键职责与代码边界，作为切入原 M3 或 `V1～V4` 前的前置维护专项；Q-0～Q-3 证据见 `docs/dev/evidence/`。 |
+
+> **推荐衔接顺序**：先收口（或按模块前置完成）`Q-4～Q-7` 中的 RPC 与画布拆分边界，再评审定稿 `RM-020` 细则并按 `V1 → V2 → V3 → V4` 推进实施。
+
+## 存量批次收口与历史专项记录
+
+| 计划 | 状态 | 用途 |
+|---|---|---|
+| [画布、节点与 Agent 交互优化](active/canvas-workbench-optimization-plan.md) | `U0～U7`、`U9`、`U10～U25` 已按范围通过用户验收；`U8` 按离线能力核对范围完成（WebSearch 未接入、`AC-U-18` 未验收） | 记录多上游无环图（v4/v5）、无 Topic 运行、版本引用、Topic 批次、浮窗与箭头拖拽重连等已交付批次及残留边界。 |
+| [提示词节点拖动渲染问题](active/canvas-drag-rendering-fix-plan.md) | 受控复现修复已合入主线并经 `U1～U25` 与 `U9` 覆盖；保留为 015/008 诊断记录 | React Flow 受控节点测量协调与动态 Handle 时序修复记录（原桌面平台单独验证边界不变）。 |
 
 ## 阶段计划：M2
 

@@ -3,6 +3,7 @@
 > **先看这页，再按任务进入相应文档。** M2 已于 2026-11-08 通过用户整体验收；M2 后、M3 前的工作台交互优化 U1～U25 已完成各自已确认范围，U8 仅完成离线能力核对、WebSearch 未接入且 AC-U-18 未验收，U9 页面验收已完成。当前独立代码质量专项是 M3 启动前置：Q-0～Q-3 已通过用户验收，Q-4～Q-7 未开始；M3 尚未开始，状态以[路线图](dev/roadmap.md)为准。
 >
 > - [当前计划与阶段计划总览](plans/README.md)
+> - [待评审方案：专攻视频生成的混合节点与一键成片方案（RM-020）](plans/active/video-generation-workbench-plan.md)（5 项核心方向已确认，细则待评审；尚未实施代码）
 > - [当前工作计划：画布、节点与 Agent 交互优化](plans/active/canvas-workbench-optimization-plan.md)
 > - [已评审代码质量计划：前后端优化与精简函数注释](plans/active/code-quality-optimization-plan.md)（独立维护专项及 M3 启动前置；Q-0～Q-3 已通过用户验收；Q-4～Q-7 未开始）
 > - [M2 阶段任务手册](plans/stages/M2/m2-workplan.md)
@@ -12,7 +13,8 @@
 | 你要查看 | 文档 |
 |---|---|
 | 当前阶段、优先级、暂缓项 | [开发路线图](dev/roadmap.md) |
-| AI 视频业务与混合方向调研 | [RM-020 视频生产调研](dev/ai-video-workflow-research.md)（公开索引摘要，视频实现范围待评审） |
+| 视频工作台重定位方案（RM-020） | [混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)（草案，待评审；未实现） |
+| AI 视频业务与混合方向调研 | [RM-020 视频生产调研](dev/ai-video-workflow-research.md)（方向与外部边界已同步，视频实现待评审） |
 | M2 各任务状态与验收入口 | [M2 逐任务执行手册](plans/stages/M2/m2-workplan.md) |
 | 当前待评审或待补验收计划 | [计划导航](plans/README.md) |
 | 需求与范围 | [产品需求 PRD](prd.md)；[产品总览](product.md) |
