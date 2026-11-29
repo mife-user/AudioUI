@@ -6,7 +6,7 @@
 
 ## RM-020 混合视频生成与一键成片目标架构（草案，未实现）
 
-> **状态**：草案（用户已确认 5 项核心架构方向，细则待评审）。当前仓库代码仍处于 M2/U25/Q-3 基线；以下多模态模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+> **状态**：草案（用户已确认 5 项核心架构方向及 `V1-1` v6 持久化字段契约，其余细则待评审）。当前仓库代码处于 M2/U25/Q-7 基线；以下多模态模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 ```text
 presentation  React 画布（新增 image / image_gen / audio / video_gen / video_compose / storyboard 节点视图）

@@ -2,10 +2,10 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | **已评审，已列入路线图独立维护专项并设为 M3 启动前置；Q-0～Q-2 已于 2026-11-16 通过用户验收；Q-3 已于 2026-11-17 通过用户验收；Q-4～Q-7 未开始，不改变 M3 的 P0 等级或 M4/M5 既有依赖** |
+| 状态 | **已评审，已列入路线图独立维护专项并设为 M3 启动前置；Q-0～Q-7 均已通过用户验收，专项出口完成；不改变 M3 的 P0 等级或 M4/M5 既有依赖** |
 | 分析基线 | `main` 的 `225c5b6`；分析时工作树无未提交改动 |
 | 关联 | [PRD](../../prd.md) F-01～07、F-13、F-15～18；[路线图](../../dev/roadmap.md)；[开发流程](../../dev/process.md)；[ADR-030/031](../../decisions.md)；[验收标准](../../acceptance.md)；[RM-020 视频工作台方案](video-generation-workbench-plan.md) |
-| 本文产物 | 现状诊断、分批优化任务、函数注释规则、回归与验收方案；**本轮不实施代码或测试改动** |
+| 本文产物 | 现状诊断、分批优化任务、函数注释规则、回归与验收方案 |
 
 ## 1. 目标、范围与证据口径
 
@@ -13,7 +13,7 @@
 - **本轮范围**：`frontend/src/` 的画布、状态、API/桥接和代码样式组织；Go 的 `domain → service → handler/infra → app`；与这些改动直接相关的自动化测试及文档。前端“风格”仅指**代码风格与 CSS 组织**，不调整视觉、交互或文案。
 - **不做**：不变更图模型/工程格式、节点功能、Agent/MCP 权限、云端或视频范围；不引入新框架/重型依赖；不做全仓机械格式化、无根据的性能重写或开发期旧工程迁移；不运行真实 Agent/CLI，不联网下载，不由助手启动 GUI/浏览器。历史 M1 导入及运行历史快照并不等于“可随意删除的死代码”。
 - **证据等级**：以下文件大小、分支条件和重复代码是静态审阅事实；恢复风险是由代码路径推出的**待回归验证问题**，不是本轮已执行测试的结果。文件较长本身不构成性能缺陷，拆分以职责与测试边界为标准。
-- **实施前置**：本计划已列入路线图第 4.7 节的独立维护专项，并作为 M3 启动门禁；M3 仅在 Q-0～Q-7 达到专项出口后启动（在 [RM-020 混合视频生成工作台方案](video-generation-workbench-plan.md) 评审定稿后，`Q-4` 与 `Q-5/Q-6` 亦分别作为进入对应 `V1` 后端/前端视频模块前的前置整理门禁）。每项任务仍需按[开发流程 DoR](../../dev/process.md#12-dor--dod)确认具体范围、依赖、测试与验收口径后再实施。若发现行为/协议/存储变化，先回到相应 PRD/ADR/AC 评审，不把代码重构当作扩大产品范围的授权。
+- **实施前置**：本计划已列入路线图第 4.7 节的独立维护专项，并作为 M3 启动门禁；Q-0～Q-7 现已全部通过用户验收并达到专项出口（在 [RM-020 混合视频生成工作台方案](video-generation-workbench-plan.md) 中，`Q-4` 与 `Q-5/Q-6` 作为进入对应 `V1` 后端/前端视频模块的前置整理门禁亦已满足）。每项任务仍需按[开发流程 DoR](../../dev/process.md#12-dor--dod)确认具体范围、依赖、测试与验收口径后再实施。若发现行为/协议/存储变化，先回到相应 PRD/ADR/AC 评审，不把代码重构当作扩大产品范围的授权。
 
 ## 2. 代码现状与优先处理点
 
@@ -38,7 +38,7 @@
 
 ## 3. 分批任务卡（实施顺序建议；专项状态以路线图第 4.7 节为准）
 
-> Q-0～Q-7 是路线图第 4.7 节独立维护专项的内部任务拆解；Q-0～Q-2 已于 2026-11-16 通过用户验收，Q-3 已于 2026-11-17 通过用户验收，Q-4～Q-7 尚未开始。编号不是 PRD 需求或 AC 编号。实施时逐任务满足 DoR、分别评审 diff/测试/风险；涉及产品行为变化时转需求/缺陷流程。
+> Q-0～Q-7 是路线图第 4.7 节独立维护专项的内部任务拆解；Q-0～Q-2 已于 2026-11-16 通过用户验收，Q-3～Q-5、Q-6a 已于 2026-11-17 通过用户验收；Q-6b、Q-7 均已通过用户验收，专项出口完成。编号不是 PRD 需求或 AC 编号。实施时逐任务满足 DoR、分别评审 diff/测试/风险；涉及产品行为变化时转需求/缺陷流程。
 
 ### Q-0 基线与恢复风险核对（先行）
 
@@ -78,12 +78,16 @@
 
 ### Q-4 RPC 边界及代码风格整治（依赖 Q-1～Q-3）
 
+- **状态**：用户于 2026-11-17 验收通过；自检证据见[Q-4 自检记录](../../dev/evidence/q4-rpc-boundaries.md)。
+
 - **目标 / 关联**：降低重复转换代码和跨层错误处理的不一致；关联 F-01/F-03/F-06。
 - **影响**：`internal/handler/workflow.go`、`run.go`、`internal/service/workflow/service.go`、`frontend/src/api/`、绑定生成物。
 - **工作**：核对 `projectId`、edge 身份、错误码、超时与回执契约；仅对相同入参转换或简单无副作用写命令提取 helper。Go 代码保持 `gofmt`、按层命名清晰；TS 保持 strict、显式 `unknown` 错误收窄。若 RPC 方法/DTO 真需改变，应另做契约评审、重新生成绑定并配套双端测试；本计划默认**不改**协议。
 - **出口**：调用成功/失败时的返回值、revision、错误码、工程切换保护不变；没有新增依赖或静默回退。
 
 ### Q-5 前端画布与草稿保存职责拆分（可与 Q-0 并行；先锁定前端回归基线）
+
+- **状态**：用户于 2026-11-17 验收通过；证据见[Q-5 自检记录](../../dev/evidence/q5-canvas-draft-responsibilities.md)。
 
 - **目标 / 关联**：使受控 React Flow 节点、草稿保存、图命令与运行前 flush 分别可测试；关联 F-02/F-03/F-05、AC-02、AC-U-55～65。
 - **影响**：`frontend/src/canvas/WorkspaceCanvas.tsx:161-1390`、`nodeState.ts`、`flowModel.ts`、`PromptParameters.tsx:83-215`、`TopicParameters.tsx:120-214` 及其测试。
@@ -92,6 +96,8 @@
 
 ### Q-6a 前端 API 类型与错误边界（可与 Q-0、Q-5 并行）
 
+- **状态**：用户于 2026-11-17 验收通过；证据见[Q-6a 自检记录](../../dev/evidence/q6a-api-boundaries.md)。
+
 - **目标 / 关联**：让生产 DTO 和事件/错误边界表达真实契约，不再为测试放宽生产类型；关联 F-01/F-03/F-07、AC-U-35/58。
 - **影响**：`frontend/src/api/workspace.ts`、`runs.ts`、`frontend/src/canvas/graphApi.ts`、`frontend/src/hooks/usePendingController.tsx`、`frontend/src/ui/ProjectSwitcher.tsx` 及对应测试。
 - **工作**：抽取重复的 `messageOf` / Wails 事件解包辅助逻辑，保留各调用点的中文前缀，并为事件必需字段做轻量边界检查；`GraphAPI.getTopicCandidates` 的生产返回值使用生成的 `TopicCandidate`，宽松 fixture 类型留在测试/开发适配层，不手改绑定文件。先确认 Wails 抛错的稳定 code 来源，再考虑替换 `includes('BUSY'/'CONTEXT_CHANGED')` 等文案分支；若需变更 RPC 形状，先走契约评审，不猜测或复制后端规则。
@@ -99,12 +105,16 @@
 
 ### Q-6b 前端桥接与异步请求协调（依赖 Q-5 和 Q-6a）
 
+- **状态**：用户于 2026-11-17 验收通过；详见[Q-6b 自检记录](../../dev/evidence/q6b-frontend-async-coordination.md)。
+
 - **目标 / 关联**：把现有工程快照、run 事件和请求状态的协调职责变得可单独测试；关联 F-06/F-07、AC-U-35/38/58。
 - **影响**：`frontend/src/hooks/workspaceBridge.ts`、`frontend/src/stores/workspaceStore.ts`、`runStore.ts`、`frontend/src/hooks/usePendingController.tsx`、`frontend/src/ui/AgentConsole.tsx`、`frontend/src/App.tsx` 及测试。
-- **工作**：以 `workspaceBridge.test.ts`、`runStore.test.ts` 的工程身份 + revision、runId + seq、事件缺口、迟到响应和 receipt 测试为基线，才提炼独立的事件缓冲/运行快照协调；保留现有 workspace/run Zustand 分层，不换库、不重写已被测试覆盖的 store。现缺 `App.test.tsx` 和独立 pending controller 测试：先用可控延迟 Promise 验证 `App.tsx:61-84` 日志轮询是否重叠/过期，并覆盖 pending 详情迟到、force 冲突和“提交成功、刷新失败”；确认失败模式后才加单飞或最新请求保护。核对 Script 已存版本与待确认卡片的展示解析语义，一致时才共用解析函数；Go 的 Schema 校验仍是权威。
+- **工作**：以 `workspaceBridge.test.ts`、`runStore.test.ts` 的工程身份 + revision、runId + seq、事件缺口、迟到响应和 receipt 测试为基线；保留现有 workspace/run Zustand 分层，不换库、不重写已被测试覆盖的 store。新增 `App.test.tsx` 与独立 pending controller 测试。可控延迟响应复现系统日志慢查询期间手动刷新与 5 秒轮询并发，因此在 `App` 增加在途请求保护；待处理详情跨选择/工程的迟到响应、上下文冲突 force 确认、提交成功后刷新失败仅重试同步均有测试。Script 已保存版本与待确认卡片预览的校验和回退逻辑不同，维持分开解析；Go 的 Schema 校验仍是权威。
 - **出口**：事件缺口通过权威快照恢复，迟到响应不污染新工程；权限/问题/待确认结果在面板收起后仍可处理，重复事件不重复执行命令；日志慢请求不会让旧结果覆盖新结果。未经证明无效的现有状态保护与代次检查一律保留。
 
 ### Q-7 函数注释与样式代码收口（可与各任务同步，不单独批量刷文件）
+
+- **状态**：用户已验收通过；有效 CSS 呈现值未改变，未运行 GUI/Wails；证据见[Q-7 自检记录](../../dev/evidence/q7-function-comments-css-ownership.md)。
 
 - **目标**：让非显然的输入/输出、副作用及不变量在函数附近可读，同时减少过时和冗余文字。
 - **影响**：上述 Go/TS 文件，`frontend/src/styles/agent.css`、`workspace.css`、`tokens.css`、`frontend/src/main.tsx` 与 `frontend/scripts/check-tokens.mjs`；**不改 CSS 呈现值或组件交互**。
@@ -120,7 +130,7 @@
 | React hook / 异步协调 | 工程身份/revision、run seq、取消与迟到响应的边界 | 把 Go 领域规则改写为前端“真相”，或用长注释掩盖过大的函数 |
 | 类型/DTO/协议 | 非直观字段语义、空值与历史版本兼容边界 | 重复 JSON 字段拼写；在多处复制 PRD/ADR |
 
-**拟调整示例（只是注释规范，不是本轮代码改动）**：`Graph.Validate` 当前注释提“typed node connection”，但 v5 允许任意类型的普通无环边（`graph.go:754-758`）；应说明 v5 的候选来源与版本约束，而非重述旧连接矩阵。`Builder.InputHashes` 仍写“future pending-application check”（`builder.go:270-272`），应按现有调用更新。`AcquireRunLock` 的 M2-07 历史说明（`locks.go:24-25`）应明确其单路径接口边界，避免误解为所有 DAG 运行入口。示意写法：`// BeginRunWithOptions holds the graph-command lock until the snapshot and run lock share one revision.`；实际措辞应与测试和当前契约核对后再落代码。
+**已处理的注释示例**：`Graph.Validate` 的说明改为涵盖工程版本对应的图结构、来源与 Script 版本校验；`Builder.InputHashes` 说明更新为其现行待应用结果校验用途；`AcquireRunLock` 明确单路径接口与 DAG 冻结快照锁的边界。`EnsureExecutable`、`agentSetup` 与 `View.Scope` 的过时阶段/实现时态说明也已修正。Vite fixture、React Flow 测量及测试环境事件视图约束注释保留；逐项改动见[Q-7 自检记录](../../dev/evidence/q7-function-comments-css-ownership.md)。
 
 **保留的注释示例**：`frontend/src/main.tsx:12` 解释开发 fixture 不进入生产；`frontend/src/canvas/nodeState.ts:19-23` 与 `frontend/src/canvas/useMeasuredNodeHandles.ts:72-73` 解释 React Flow 测量/临时状态约束。这些不属于需要机械清理的“注释过多”。
 
@@ -148,11 +158,11 @@ npm --prefix frontend run test
 npm --prefix frontend run build
 ```
 
-涉及 Go RPC/DTO 时另运行仓库规范的 `wails3 generate bindings -ts -i -clean=true` 并核对生成差异；如需交用户实际界面验收，先按项目要求在**当前工作树离线重建** exe，提供路径，助手不启动或操控 Wails/浏览器。`go test -race` 仅在本机 Go/CGO 工具链可用且确认不会拉依赖时作为并发专项补充；不得以构建通过代替用户页面验收。上述门禁是未来实施要求，**本轮只读分析并写本文，尚未执行构建、测试或手工验收**。
+涉及 Go RPC/DTO 时另运行仓库规范的 `wails3 generate bindings -ts -i -clean=true` 并核对生成差异；如需交用户实际界面验收，先按项目要求在**当前工作树离线重建** exe，提供路径，助手不启动或操控 Wails/浏览器。`go test -race` 仅在本机 Go/CGO 工具链可用且确认不会拉依赖时作为并发专项补充；不得以构建通过代替用户页面验收。Q-6b 自检记录见[对应证据](../../dev/evidence/q6b-frontend-async-coordination.md)；Q-7 的 Go vet/test、前端 typecheck/lint/令牌检查/全量测试/生产构建均已通过，未运行 Wails 构建或绑定生成，以保护工作区既有的绑定文件状态。
 
 ## 6. 风险、停止点与文档同步
 
 1. **恢复比“减少重复”优先**：Q-0 未确定前不对 `pending.go`/恢复代码做大范围抽象；事务任何一步改变都可能影响断电重启的可恢复性。
 2. **不把历史代码当死代码清除**：当前仅打开 v5 开发工程（`internal/infra/persistence/project.go:209-219`），但 M1 导入仍在 `internal/app/project.go:20-39`，运行历史快照另有 v1～v3 逻辑；删除须逐调用点和历史运行读取确认。开发期工程不做迁移，也不自动删除用户已有文件。
 3. **拆分≠改行为**：若改动影响 Go 端口、协议、持久化字段、权限范围或 UI 行为，先更新 ADR/架构/协议/前端设计与 AC，经用户确认再开工；本计划不代替该决策。若专项回归发现新缺陷，按开发流程单独登记、分级并确认优先级，不夹带在风格整理中。
-4. **实施后的同步**：每张任务卡的代码、测试、相关文档和 `CHANGELOG.md` 同次完成；保留自检证据及未覆盖项，提交与发布仍由用户另行决定。本专项已进行，Q-0～Q-2 已于 2026-11-16 通过用户验收；Q-3 已于 2026-11-17 通过用户验收；Q-4～Q-7 尚未开始。M3 保持 P0，M4/M5 的优先级和既有依赖不变。路线图状态按任务门禁更新，不改动既有验收结论。
+4. **实施后的同步**：每张任务卡的代码、测试、相关文档和 `CHANGELOG.md` 同次完成；保留自检证据及未覆盖项，提交与发布仍由用户另行决定。本专项 Q-0～Q-7 均已通过用户验收，出口完成。M3 保持 P0、当前仍未开始；M4/M5 的优先级和既有依赖不变。路线图状态按任务门禁更新，不改动既有验收结论。

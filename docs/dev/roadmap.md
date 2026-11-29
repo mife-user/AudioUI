@@ -68,8 +68,8 @@
 | M1 Agent 会话 | 能对话、能处理权限、能 resume | P0 | 已完成 | 会话与权限闭环 | AC-M1-1..5、AC-06、AC-13 |
 | M2 图与提示词 | 单父图、候选节点、提示词/Agent 分离、本地脚本输出闭环；M2-00～10 旧模型验收保留 | P0 | 已完成（2026-11-08 用户整体验收通过） | 一条本地路径从选题候选经提示词/Agent 到脚本结果；已有输出确认后可追加版本 | 新目标：AC-T-01～03、05～10、18～19；沿用回归与历史：AC-01～07、AC-M2-1～12、AC-13、AC-M1-1/2/5 |
 | 工作台交互优化（独立批次） | 在 M2 已验收基础上优化画布、Agent 与节点交互；新增多上游无环连接和结果版本引用目标，排在 M3 前，不改变 M2 验收事实 | P1（RM-002 选定子范围及体验收口） | 进行中 | U1～U8（U8 按离线核对范围完成）、U10～U25 已按各自范围完成；U9 fixture、自检与离线构建门禁已完成，用户已确认最终页面验收通过；WebSearch 未接入且 AC-U-18 未验收 | AC-U-01～67 为既有范围，AC-U-18 未通过 |
-| 前后端代码质量优化（独立维护专项） | 以回归保护为前提，整理 Go/React 关键职责、API/类型边界、样式代码组织及函数注释；不变更已验收产品行为 | 维护任务（不映射产品 P0/P1/P2） | 进行中（Q-0～Q-3 已通过用户验收；Q-4～Q-7 未开始） | M3 开始前完成 Q-0～Q-7 并通过[计划内门禁](../plans/active/code-quality-optimization-plan.md) | 计划内回归、Go/前端质量门禁；不新增产品 AC，涉及页面呈现仍由用户验收 |
-| M3 渲染 | 场景 DSL 确定性预览（拟由 RM-020 方案的 Web 声明式帧组件 + 自检闭环升级替代，待评审） | P0 | 未开始（等待代码质量专项完成及 RM-020 评审） | 应用产物后自动刷新；满足前后端代码质量专项前置门禁后方可启动 | AC-M3-1..4、AC-08（RM-020 草案：`AC-V-06～08`） |
+| 前后端代码质量优化（独立维护专项） | 以回归保护为前提，整理 Go/React 关键职责、API/类型边界、样式代码组织及函数注释；不变更已验收产品行为 | 维护任务（不映射产品 P0/P1/P2） | 已完成（Q-0～Q-7 均已通过用户验收，专项出口完成） | M3 开始前完成 Q-0～Q-7 并通过[计划内门禁](../plans/active/code-quality-optimization-plan.md) | 计划内回归、Go/前端质量门禁；不新增产品 AC，涉及页面呈现仍由用户验收 |
+| M3 渲染 | 场景 DSL 确定性预览（拟由 RM-020 方案的 Web 声明式帧组件 + 自检闭环升级替代，待评审） | P0 | 未开始（代码质量专项前置已完成，等待 RM-020 评审） | 应用产物后自动刷新；满足前后端代码质量专项前置门禁后方可启动 | AC-M3-1..4、AC-08（RM-020 草案：`AC-V-06～08`） |
 | M4 配音与导出 | 配音与剪映可用素材（拟由 RM-020 方案升级为工作台内直接一键出完整 MP4 成片为主，待评审） | P0 + P1 | 未开始 | P0 导出闭环；P1 配音单独判定 | P0：AC-M4-3/4、AC-10；P1：AC-M4-1/2、AC-09（RM-020 草案：`AC-V-05/09`） |
 | M5 队列与回收站 | 并发、排队、删除、恢复闭环 | P0 | 未开始 | 调度与删除闭环 | AC-M5-1..5、AC-11、AC-12 |
 
@@ -236,11 +236,16 @@ M2-11A 已验收；M2-11B 工程格式与图领域模型已于 2026-11-06 验收
 
 ### 4.7 前后端代码质量优化（独立维护专项；M3 启动前置）
 
-- **状态**：用户已完成方案审查并确认将其列入路线图；Q-0～Q-3 已通过用户验收；Q-4～Q-7 未开始。**M3 不得在本专项完成前启动**。
+- **状态**：Q-0～Q-7 均已通过用户验收，独立维护专项出口完成；M3 与 RM-020 V1 的代码质量前置门禁已满足，M3 及 V1 代码实现仍未开始。
 - **Q-0 结果**：确认并修正 v5 DAG 中 Agent 有多个 Script 输出时的事务恢复错误拒绝；目标结果按冻结 Script ID 校验，定向与全量 Go 门禁通过。详见[Q-0 证据](evidence/q0-pending-recovery-risk.md)。
 - **Q-1 结果**：Topic 候选构造已收敛；同 artifact 跨 run 的批次身份、重复 reply、恢复重放及篡改拒绝回归通过；Go 全量测试与 vet 通过，用户于 2026-11-16 验收通过。详见[Q-1 自检证据](evidence/q1-topic-candidate-transaction.md)。
 - **Q-2 结果**：图校验与单路径/DAG 快照、运行快照验证、上下文输入及产物解析已按职责拆分；新增 v5 DAG 不同边版本、共享来源、输入顺序/隔离与预算回归。Go 全量测试和 vet 通过，用户于 2026-11-16 验收通过；详见[Q-2 自检记录](evidence/q2-graph-context-responsibilities.md)。
 - **Q-3 结果**：拆分运行启动准备、Agent 事件分发与终态资源清理；工作区读取查询移至独立文件，并核验工作区及 `RunScope` 与冻结快照一致。覆盖 MCP 启动/停止、部分配置清理失败、终态持久化失败重试、运行租约和路径越界；定向与全量 Go 测试、`go vet` 通过，用户于 2026-11-17 验收通过。详见[Q-3 自检记录](evidence/q3-run-lifecycle-boundaries.md)。
+- **Q-4 结果**：统一 Workflow handler 工程 ID 规范化与必填校验，修复 `SelectNode` 缺少 `projectId` 时仍可能作用于活动工程的问题；补充错误工程/空工程、无副作用拒绝及 receipt 回归。Go 全量测试与 vet、前端类型检查/lint/令牌检查/测试/构建通过，用户于 2026-11-17 验收通过；详见[Q-4 自检记录](evidence/q4-rpc-boundaries.md)。
+- **Q-5 结果**：从 `WorkspaceCanvas` 拆出候选读取、布局持久化、mutation receipt/快照同步、连接关系协调与关系控件呈现；Topic/Prompt 保持各自草稿状态机，未改 RPC/DTO 或视觉。定向 4 文件 / 88 项、前端全量 25 文件 / 263 项、typecheck、lint、令牌检查、生产构建及离线 Wails 构建通过。用户于 2026-11-17 确认验收通过，具体页面操作未归档；详见[Q-5 自检记录](evidence/q5-canvas-draft-responsibilities.md)。
+- **Q-6a 结果**：集中错误文本提取和 Wails 事件解包，对 Workspace/Run 事件必需字段做边界检查；`GraphAPI` 生产候选结果使用生成 `TopicCandidate` DTO。通用 Wails RPC reject 未提供独立稳定 `code`，因此保留现有文本分支、不改协议。定向 49 项、全量前端 281 项、typecheck、lint、令牌检查和生产构建通过；lint 保留 2 条既存警告。用户于 2026-11-17 验收通过，详见[Q-6a 自检记录](evidence/q6a-api-boundaries.md)。
+- **Q-6b 结果**：为 `App` 日志读取增加单飞保护，避免慢请求期间 5 秒轮询与手动刷新并发；新增 App 日志轮询与独立 pending controller 延迟请求测试。定向 56 项、前端全量 286 项、typecheck、lint、令牌检查和生产构建通过；lint 保留 2 条既存警告。因项目 Wails 构建会清理并重生成绑定，原阶段为保护工作区既有绑定改动未运行 Wails 构建；用户于 2026-11-17 验收通过，详见[自检记录](evidence/q6b-frontend-async-coordination.md)。
+- **Q-7 结果**：修正 `Graph.Validate`、`Builder.InputHashes`、`AcquireRunLock`、`EnsureExecutable`、`agentSetup` 与 `View.Scope` 的过时或不准确注释；将 `.agent-console` 与 `.agent-console-body` 的有效样式规则归并至 `agent.css`，使用现有 `--s3` 令牌且保持计算值不变。Go vet/test、前端 typecheck、lint、令牌检查、31 个测试文件 / 286 项及生产构建通过；lint 保留 2 条既存警告，JS chunk 608.97 kB 仍有既存体积提示。用户已验收通过，详见[自检记录](evidence/q7-function-comments-css-ownership.md)。
 - **范围**：按[已评审计划](../plans/active/code-quality-optimization-plan.md)执行 Q-0～Q-7：先核验事务恢复风险，再分批整理后端事务/快照/运行与权限边界、前端画布/草稿/API 协调、DTO 与样式组织，并按最小规则修订函数注释。
 - **定位**：纯维护性专项，不新增产品功能，不映射 P0/P1/P2，不分配发布版本；新增 M3 启动门禁，但不改变 M3 的 P0 等级，不调整 M4、M5 的既有优先级与依赖。各任务仍须按开发流程满足 DoR 后再实施。
 - **顺序与分支**：后端 Q-0 基线及恢复风险核对先行；前端 Q-5/Q-6a 可独立建立回归基线并行准备，重构以对应测试通过为前提。Q-1 在 Q-0 用户评审通过后进行：Candidate 构造收口可按计划执行；Q-0 已按 major 级别独立修正已确认的恢复缺陷，Q-1 负责回归核对，不重复实施该修复。Q-2/Q-3 分别整理图与上下文、运行与工作区安全边界；Q-6b 依赖 Q-5/Q-6a；Q-7 随相关任务增量执行。若后续发现其他实际正确性缺陷，按缺陷流程单独分级，不以代码风格重构掩盖或静默夹带。
@@ -495,4 +500,12 @@ M2-11A 已验收；M2-11B 工程格式与图领域模型已于 2026-11-06 验收
 | 2026-11-16 | 用户验收 Q-1 | 用户确认事务恢复与 Candidate 构造收口通过；Q-2～Q-7 未开始，M3 仍等待专项出口。自检证据见 `evidence/q1-topic-candidate-transaction.md`。 |
 | 2026-11-16 | 用户验收 Q-2 | 用户确认图与上下文职责拆分通过；Q-3～Q-7 未开始，M3 仍等待专项出口。自检证据见 `evidence/q2-graph-context-responsibilities.md`。 |
 | 2026-11-17 | 用户验收 Q-3 | 用户确认运行生命周期与安全边界整理通过；Q-4～Q-7 未开始，M3 仍等待专项出口。自检证据见 `evidence/q3-run-lifecycle-boundaries.md`。 |
+| 2026-11-17 | 用户验收 Q-4 | 用户确认 RPC 边界与代码风格整治通过；修复 `SelectNode` 缺少 `projectId` 的作用域漏洞并补充回归；自检证据见 `evidence/q4-rpc-boundaries.md`。 |
+| 2026-11-17 | 用户验收 Q-5 | 用户确认前端画布与草稿保存职责拆分通过；具体页面操作未归档；自检证据见 `evidence/q5-canvas-draft-responsibilities.md`。 |
+| 2026-11-17 | Q-6a 实现与代码级自检完成，待用户验收 | 前端 API DTO、Wails 事件与错误边界自检通过；证据见 `evidence/q6a-api-boundaries.md`。 |
+| 2026-11-17 | 用户验收 Q-6a | 用户确认前端 API 类型与错误边界任务验收通过；证据见 `evidence/q6a-api-boundaries.md`。 |
+| 2026-11-17 | Q-6b 实现与代码级自检完成，待用户验收 | 修正系统日志轮询与手动刷新并发；新增 App/pending controller 延迟请求测试。前端 31 个测试文件 / 286 项通过；详见 `evidence/q6b-frontend-async-coordination.md`。 |
+| 2026-11-17 | 用户验收 Q-6b | 用户确认前端桥接与异步请求协调任务验收通过；证据见 `evidence/q6b-frontend-async-coordination.md`。 |
+| 2026-11-17 | Q-7 用户验收通过 | 用户确认函数注释与 Agent 控制台样式代码收口验收通过；代码质量专项 Q-0～Q-7 出口完成，M3 仍未开始。证据见 `evidence/q7-function-comments-css-ownership.md`。 |
 | 2026-11-28 | 用户确认 RM-020 混合视频生成工作台 5 项核心方向，起草分阶段方案草案 | 明确渐进演进 v5 DAG、Web 声明式帧组件 + FFmpeg 合成与自检闭环、分阶段接入 Seedance 等生成节点、配音与时间戳对齐、工作台直接一键出完整成片 MP4；新增 `video-generation-workbench-plan.md`、`ADR-032`、`AC-V-01～10` 及 PRD `1.7`，尚未实现代码，不回改既有验收事实。 |
+| 2026-11-28 | 拣选收口 Q-4～Q-7 至主线基线并确认 RM-020 V1-1 v6 字段契约 | 将本地已通过用户验收的 Q-4～Q-7 实现、测试与自检证据收口至主线工作树（不含 U8 WebSearch 与旧 M3 提交），前后端代码质量专项出口完成；用户同时确认 `V1-1` 工程格式 v6 持久化字段契约（`Edge` 采用 `sourcePort + edgeRole + sourceVersion`，默认 `"default"`；新多模态节点采用通用 `assetVersions`，`Script` 保留 `scriptVersions`）。 |

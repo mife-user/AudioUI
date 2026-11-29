@@ -10,6 +10,7 @@ M2 图与提示词（M2-00～10 旧模型已验收；M2-11A 本地脚本目标�
 
 ### Documentation
 
+- Q-4～Q-7 收口与 RM-020 V1-1 契约确认（2026-11-28）：将本地已通过用户验收的前后端代码质量专项 Q-4～Q-7 实现、回归测试与自检证据合入工作树基线（不含 U8 WebSearch 与旧 M3 提交），前后端代码质量专项出口完成；用户同步确认 RM-020 `V1-1` 工程格式 v6 持久化字段契约（`Edge` 采用 `sourcePort + edgeRole + sourceVersion`，默认 `"default"`；新多模态节点采用通用 `assetVersions`，`Script` 节点保留 `scriptVersions`）。
 - RM-020 方案草案（2026-11-28）：起草专攻视频生成的混合节点与工作台一键成片分阶段方案（`V1～V4`、`ADR-032`、`AC-V-01～10`、PRD `1.7` / `F-19～F-22` 及路线图更新），确定渐进演进 v5 DAG、Web 声明式帧组件 + FFmpeg 合成与自检 MCP 闭环、分阶段接入 Seedance 等生成节点、配音时间戳对齐与工作台直接导出完整 MP4；仅为方案草案，未改动产品代码或既有已验收行为。
 
 ### Changed
@@ -17,6 +18,11 @@ M2 图与提示词（M2-00～10 旧模型已验收；M2-11A 本地脚本目标�
 - Q-1（用户于 2026-11-16 验收通过）：首轮、普通 pending 应用与 Topic 重跑共用候选节点构造规则；补齐同 artifact 跨 run 身份、重复请求与恢复 fail-closed 回归。Go 全量测试与 vet 通过，详见 `docs/dev/evidence/q1-topic-candidate-transaction.md`。
 - Q-2（用户于 2026-11-16 验收通过）：按职责拆分图校验/运行快照、快照验证及上下文解析/产物读取；补齐 v5 DAG 同 Script 多边版本、共享来源、输入隔离/顺序和预算边界回归。Go 全量测试与 vet 通过，详见 `docs/dev/evidence/q2-graph-context-responsibilities.md`。
 - Q-3（用户于 2026-11-17 验收通过）：拆分运行快照/工作区准备、资源启动、事件分发与终态清理；工作区查询移至独立文件。只有工作区身份与冻结执行快照一致时才创建 `RunScope`；补充 MCP 启停、部分配置清理、终态持久化失败重试和范围不匹配回归。定向与全量 Go 测试、vet 通过，详见 `docs/dev/evidence/q3-run-lifecycle-boundaries.md`。
+- Q-4（用户于 2026-11-17 验收通过）：统一 Workflow handler 工程 ID 规范化与必填边界；修复 `SelectNode` 缺少 `projectId` 时仍可操作活动工程的问题，并补充作用域与 receipt 回归。Go 全量测试/vet、前端质量门禁通过；详见 `docs/dev/evidence/q4-rpc-boundaries.md`。
+- Q-5（用户于 2026-11-17 确认验收通过）：拆分画布候选读取、布局/回执协调与连接关系操作；保留工程/节点身份隔离、仅重试快照及运行前直接输入 Prompt flush 语义。前端定向 88 项、全量 263 项、类型检查、lint、令牌检查、生产构建和离线 Wails 构建通过；详见 `docs/dev/evidence/q5-canvas-draft-responsibilities.md`。
+- Q-6a（用户于 2026-11-17 验收通过）：集中错误文本提取和 Wails 事件解包，对 Workspace/Run 事件必需字段做边界检查，并将 GraphAPI 生产候选返回收紧为生成 DTO。核实通用 Wails RPC reject 只有 Error.message，故保留现有错误文案分支且不改协议。定向 49 项、前端全量 281 项、typecheck、lint、令牌检查和生产构建通过；lint 保留 2 条既存 Fast Refresh 警告，主 JS gzip 186.16 kB。详见 `docs/dev/evidence/q6a-api-boundaries.md`。
+- Q-6b（用户于 2026-11-17 验收通过）：为系统日志读取增加单飞保护，避免慢请求期间轮询与手动刷新并发；新增 App 日志轮询和 pending controller 的延迟请求回归。前端全量 286 项、类型检查、lint、令牌检查及生产构建通过；Wails 构建未运行，以保护工作区已有的 9 个生成绑定文件改动，详见 `docs/dev/evidence/q6b-frontend-async-coordination.md`。
+- Q-7（用户验收通过）：修正不准确或过时的 Go 注释，并将 Agent 控制台 CSS 规则归并到组件样式文件，保持有效样式不变。Go vet/test、前端 typecheck/lint/令牌检查、286 项测试与生产构建通过；自检边界见 `docs/dev/evidence/q7-function-comments-css-ownership.md`。
 
 ### Fixed
 
