@@ -4,18 +4,18 @@
 
 ## 项目速览
 
-AudioUI 是本地运行的 Windows 绿色版内容生产工作台：用户在节点画布上完成选题、提示词、Agent 生成、渲染、配音和导出，再把素材交给剪映成片。
+AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：基于 Go v5 显式边 DAG 与本地 Agent/MCP 运行时，已验收 M2 本地脚本与画布交互基础，当前围绕 RM-020 推进「生成式视频节点（如 Seedance）+ 音频时间戳对齐 + Web 声明式帧组件合成与自检闭环 + 工作台内一键输出完整 MP4」方案。
 
 - 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收，整体状态以[路线图](docs/dev/roadmap.md)为准，任务详情见 [M2 阶段手册](docs/plans/stages/M2/m2-workplan.md)。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：M2 已验收；当前为 M2 后、M3 前的工作台优化批次。U1～U7、U10～U25 已按范围通过用户验收；U8 已按离线能力核对范围完成，WebSearch 未接入、AC-U-18 未验收；U9 fixture、自动化与离线构建门禁完成，用户已确认最终页面验收通过。U22 已于 2026-11-15 通过用户验收；U23 已于 2026-11-15 通过 AC-U-60～62 页面验收；U24 已于 2026-11-15 通过 AC-U-63～65 页面验收；U25 已于 2026-11-15 通过 AC-U-66～67 页面验收，自动化自检与离线构建通过。状态与依赖以[路线图](docs/dev/roadmap.md)和[优化计划](docs/plans/active/canvas-workbench-optimization-plan.md)为准。RM-019 云端与 RM-020 视频仍待评估。现行 M2 规则及验收事实保留。
+- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-3 已通过用户验收，Q-4～Q-7 未开始；RM-020 视频工作台分阶段方案草案已沉淀至 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md)（5 项核心方向已确认，细则待评审，尚未实现代码）；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
 
 ## 开工前必读
 
 按顺序读，读与任务相关的部分，不要凭记忆改代码：
 
-1. [docs/README.md](docs/README.md)：文档地图。
+1. [docs/README.md](docs/README.md)：文档地图；[docs/plans/README.md](docs/plans/README.md)：计划总导航。
 2. [docs/prd.md](docs/prd.md)：需求、范围、优先级。
 3. [docs/dev/roadmap.md](docs/dev/roadmap.md)：当前批次、状态、暂存池。
 4. [docs/dev/process.md](docs/dev/process.md)：阶段、门禁、DoR/DoD。

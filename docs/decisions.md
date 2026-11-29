@@ -336,3 +336,15 @@
 - **工作区与快照**：目标端换向不搬迁、不删除工作区；保留已绑定的 `workspaceRootId`，仅对尚未绑定的节点沿用既有绑定规则。重新运行时若工作区身份不满足要求，沿用校验并明确阻止；不以新拓扑猜测授权。历史运行输入、artifact、结果及其发送时快照不跟随改线改变。用户已选择不保留旧的单步换来源及其安全跨树自动迁移入口；分别断开并新连不会自动迁移，工作区身份不匹配可能阻止运行。
 - **边界**：不新增 Agent/MCP 写图能力、不变更运行输入权限或输出契约；初步无需调整工程 v5 的字段。受影响工作区和 stale 的最终算法须按真实图测试，不以 UI 判定代替 Go 权威校验。
 - **用户确认的交互决定**：箭头拖到新目标松开后直接提交、不弹改挂确认；点击线身按需打开断开及 Script 固定版本浮层，断开仍需确认；既有节点间手动新连线与目标端改接仅用鼠标，不设计键盘等效或恢复顶部下拉；仅支持拖目标箭头，不保留旧单步换来源。其他 UI 操作的键盘能力不变。完整计划与技术方案已完成评审；U22 后端目标端命令与 U23 拖拽/关系浮层已通过用户验收；U24 已完成旧入口、旧来源替换 API 及关系栏清理的实现、自检和离线构建，并于 2026-11-15 通过 AC-U-63～65 页面验收。
+
+## ADR-032 混合视频生成工作台：多模态生成节点、Web 帧组件合成与自检闭环（草案）
+
+- **状态**：草案（2026-11-28 用户已确认 5 项核心架构方向；任务卡与接口细则待评审，尚未实现代码）。
+- **背景**：M2/U14～U25 已建成 v5 显式边有向无环图（DAG）、按边版本锁定、CAS 内容寻址存储与本地 Claude Code CLI + MCP 宿主，但若仅串联 `topic → candidate → prompt → agent → script` 输出纯文本 JSON、再依靠狭窄私有 `scene_dsl` 手绘并导出至剪映成片，节点仪式感过重且无法发挥生成式视频模型与现代 Web 动效合成的能力。
+- **决策**：
+  - **渐进演进图模型（方案 A）**：保留已验收的 Go v5 DAG、CAS 存储与运行快照机制，演进为支持通用 `sourceVersion` 与显式输入槽位 `edgeRole`（`default` / `prompt` / `first_frame` / `last_frame` / `reference_image` / `reference_audio` / `reference_video` / `timeline_clip` / `audio_track`）的 v6 工程模型；新增 `storyboard`、`image`、`audio`、`video_gen`、`video_compose` 节点，支持 `storyboard` 经用户确认后调用 Go 命令 `ExpandStoryboardSubgraph` 原子展开镜头子图，严守 Agent 不直接调用通用写图工具的不变量。
+  - **异步媒体生成端口**：新增领域无关端口 `VideoProvider` / `ImageProvider` 与 `service/mediagen`，不经 LLM Agent 中转即可由 Go 后端直接提交、轮询、取消异步模型任务，并强制下载流式写入本地 CAS `artifacts/<sha256>/`，以解除云端临时下载链接过期风险并支持应用重启恢复在途远程任务；首批分阶段适配火山方舟 Seedance（文生视频、首帧/首尾帧、多参考图角色保持及视频抽尾帧衔接），后续扩展生图节点（如 Seedream）及音视频参考延长。
+  - **配音与时间轴锚点**：`audio` 节点支持 `edge-tts`、可配置云端 TTS 与本地音频导入，结合语音识别/强制对齐及可选节拍提取产出不可变音频 CAS 与 `timing@1`（精确毫秒时长、逐句/逐词时间戳及 SRT）。
+  - **Web 声明式帧组件 + FFmpeg 成片管线（路线 1）**：以自研极简帧驱动 React/TS 运行时（`<exe>/runtime/video-sdk`，跑在禁外网离屏 WebView2 视图中，含 `useTimeline`、`<Sequence>`、`<VideoClip>`、`<AudioClip>`、`<Captions>` 等纯函数原语）结合本地独立子进程 `ffmpeg`/`ffprobe` 混流与 H.264 + AAC 编码，实现**工作台内直接一键输出完整 1080p 成片 MP4 为主**（保留可选 SRT 与分轨素材导出兜底）。
+  - **自研视频质检闭环 MCP 工具**：为 `video_compose` 运行期新增受快照授权的 `inspect_media_assets`、`verify_video_composition` 与 `render_diagnostic_frames` 只读/校验工具，按独立定义的错误码（文本溢出、安全区越界、低对比度、素材时长不足导致的静帧/黑屏、时间轴越界、音频响度异常等）驱动 Agent 在单次运行内自主修正后提交，服务端复验无 `blocker` 后放行。
+- **关系与代价**：本 ADR 作为 ADR-003（纯前端 WebCodecs 编码）、ADR-007（私有 `scene_dsl`）及 ADR-030（仅 Script 版本引用）在视频阶段的目标升级草案，待评审后用于指导 `V1～V4` 阶段开发；保留 M0～M2、U1～U25、Q-0～Q-3 全部历史 ADR 与验收结论。代价是需引入独立绿色版 FFmpeg/ffprobe 子进程管理、大媒体流式 CAS 处理以及离屏渲染沙箱隔离。详细分阶段方案见 [混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)。

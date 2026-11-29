@@ -179,6 +179,23 @@
 
 U9 的开发专用 fixture 入口为 Vite 开发模式 `?fixture=u9`，使用内存工程和 API 替身覆盖图、运行事件、权限及待确认 Script 的正常/失败流程；不连接真实 Agent、用户工程或网络。自动化与离线构建证据见 [U9 自检记录](dev/evidence/u9-integration-fixture.md)。用户已确认 U9 最终页面验收通过；该结果不改变 AC-U-18 未验收状态，也不代表 WebSearch 已接入或通过验收。
 
+### 混合视频生成与一键成片目标验收草案（AC-V-01～10，待评审，未实现）
+
+> 本组用例对应 [RM-020 混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md) 的 `V1～V4` 阶段目标；当前尚未实现代码，待方案评审后纳入对应迭代门禁。
+
+| 用例 | Given / When / Then |
+|---|---|
+| AC-V-01 | Given 已配置合法供应商凭据的 `video_gen` 节点（Seedance 文生视频或图生视频），When 用户提交生成任务并完成轮询（或运行中点击取消），Then Go 后端按任务状态机推进、流式下载成片并通过 `ffprobe` 校验后固化至本地 CAS `artifacts/<sha256>/`；云端临时链接过期后本地节点仍可离线播放与参与合成。 |
+| AC-V-02 | Given `video_gen` 节点同时连接 `first_frame`、`last_frame`（含从上一镜视频端口提取的尾帧）或有序多条 `reference_image`，When 参数不兼容（如首尾帧未设合法自适应比例）或全部输入合规时启动运行，Then 不兼容组合在提交远端 API 前被明确拦截，合规任务按角色槽位准确组装载荷并保留版本锁定。 |
+| AC-V-03 | Given 存在处于 `queued`/`running`/`downloading` 的远程视频任务，When 应用关闭并重启，或已有输出的 `video_gen` 节点重新抽卡产生 v2，Then 重启后可恢复轮询或标记明确中断且不丢失已关联记录；重新抽卡追加不可变新版本而不静默改变已有下游边绑定的 `sourceVersion`。 |
+| AC-V-04 | Given 含付费 `video_gen` 节点的有向无环图，When 上游提示词、图片或音频产生新版本或用户点击运行，Then 运行前明确呈现目标模型与时长参数，且上游变更绝不自动级联重跑付费生成节点。 |
+| AC-V-05 | Given `audio` 节点输入旁白文本或导入本地音频文件，When 执行配音/对齐处理，Then 产出不可变音频 CAS 产物、`timing@1`（含精确 `durationMs` 与逐句/逐词毫秒起止时间戳）及有效 `.srt` 字幕文件。 |
+| AC-V-06 | Given 相同输入资产版本与固定 `seed` 的 `video_compose` 合成工程，When 两次请求渲染同一帧号 `frame`，Then 输出像素帧完全一致；合成代码尝试发起外部网络请求或读取未授权路径时被沙箱拒绝。 |
+| AC-V-07 | Given 故意包含文字溢出、安全区越界、低对比度文本、Seedance 素材时长短于片段时长或音轨峰值削波的 `video_compose` 工程，When 调用 `verify_video_composition`，Then 工具返回包含对应稳定错误码、`severity=blocker` 及帧号/元素定位的结构化诊断 JSON。 |
+| AC-V-08 | Given `video_compose` 节点运行本地 Agent，When Agent 在单次运行内调用质检工具发现并修复全部 `blocker` 后提交 `reply(kind="video_composition")`（或仍留有 `blocker` 时强行提交），Then 含 `blocker` 的提交被服务端门禁拒绝，零 `blocker` 的合法合成工程写入不可变产物版本。 |
+| AC-V-09 | Given 通过质检门禁的 `video_compose` 节点及其授权的音视频 CAS 资产，When 用户在工作台点击一键导出完整成片，Then 经离屏渲染与 FFmpeg 混流编码输出 `1080p` 标准 H.264 + AAC MP4 成片（及可选 `.srt`），本地播放器可正常播放且音画同步。 |
+| AC-V-10 | Given `storyboard` 节点已产出有效 `storyboard@1` 分镜结果，When 用户审阅后触发 `ExpandStoryboardSubgraph`，Then Go 命令层在单次事务中原子创建下游 `audio`/`image`/`video_gen`/`video_compose` 节点及带 `edgeRole` 的有向边；任一步失败整体回滚且不留下半成品节点。 |
+
 ### M3 渲染
 
 | 用例 | 内容 |

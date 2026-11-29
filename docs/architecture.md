@@ -4,6 +4,27 @@
 
 > **U21～U24 状态**：U21 底部链路收纳、U22 工程作用域目标端原子重连、U23 箭头拖拽与关系浮层均已通过用户验收。U24 已移除旧来源替换 API/实现及顶部连接入口和自动输入关系栏；Go/前端全量测试、类型检查、lint、令牌检查及离线 Wails 构建通过，用户于 2026-11-15 确认 AC-U-63～65 页面验收通过。当前普通新增边只新增输入，已有边只通过目标端重连改接；断开及 Script 固定版本由线身浮层提供，不迁移工作区。
 
+## RM-020 混合视频生成与一键成片目标架构（草案，未实现）
+
+> **状态**：草案（用户已确认 5 项核心架构方向，细则待评审）。当前仓库代码仍处于 M2/U25/Q-3 基线；以下多模态模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+
+```text
+presentation  React 画布（新增 image / audio / video_gen / video_compose / storyboard 节点视图）
+              + 受控离屏帧渲染视图（加载 <exe>/runtime/video-sdk）
+      ↓
+handler       project / workflow / run / mediagen / compose / media
+      ↓
+service       workflow（v6 edgeRole + sourceVersion + ExpandStoryboardSubgraph）
+              mediagen（异步媒体任务状态机、重启恢复、CAS 流式固化）
+              compose（合成工程校验、自检报告复验、一键导出 MP4 编排）
+      ↓
+domain        新增 VideoProvider / ImageProvider / AudioAligner / ComposeVerifier 端口
+      ↑
+infra         mediagen/seedance（火山方舟 Ark 异步视频适配）
+              ffmpeg（独立子进程 ffmpeg/ffprobe 抽帧、ebur128 响度审计、混流与 H.264 编码）
+              media/{edgetts,aligner} · agent/mcp（扩展只读质检工具）
+```
+
 ## U15/U16 多上游无环图运行与版本引用（U15、U16 已验收）
 
 用户已确认各阶段可按任意创建顺序有方向地连接、允许多个上游但禁止成环；U14 显式边及单路径过渡已于 2026-11-12 通过用户验收。U15 无 Topic/DAG 运行、v3 快照、输入选择与工作区隔离已完成实现、自检并通过用户界面验收。U16 工程格式 v5 的 Script 来源边版本、Agent v4 运行快照与输出目标冻结、Topic 重跑独立候选批次均已按设计实现，并于 2026-11-14 通过用户验收。技术范围见 [ADR-030](decisions.md#adr-030-多上游无环图与版本引用草案)。

@@ -4,18 +4,18 @@
 
 ## 项目速览
 
-AudioUI 是本地运行的 Windows 绿色版内容生产工作台：用户在节点画布上完成选题、提示词、Agent 生成、渲染、配音和导出，再把素材交给剪映成片。
+AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：基于 Go v5 显式边 DAG 与本地 Agent/MCP 运行时，已验收 M2 本地脚本与画布交互基础，当前围绕 RM-020 推进「生成式视频节点（如 Seedance）+ 音频时间戳对齐 + Web 声明式帧组件合成与自检闭环 + 工作台内一键输出完整 MP4」方案。
 
-- 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收；画布交互优化为 M2 后、M3 前的独立工作批次，U0 决策已确认，U1～U7 已验收，U8 已按用户确认的离线能力核对范围于 2026-11-16 完成（WebSearch 未接入、AC-U-18 未验收），U9 fixture 实现、代码级自检、离线构建门禁与用户最终页面验收均已完成；AC-U-18 仍未验收。U10～U25 已按各自范围完成实现/自检或用户验收。U24 已于 2026-11-15 通过用户页面验收；U25 已于 2026-11-15 通过 AC-U-66～67 页面验收。整体优先级以[路线图](docs/dev/roadmap.md)为准。0.3.0 版本与 S6 收口待另行确认。
+- 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收；M2 后工作台优化（U1～U7、U9、U10～U25）及代码质量专项 Q-0～Q-3 均已通过用户验收，Q-4～Q-7 未开始；U8 已按离线能力核对范围完成（WebSearch 未接入、`AC-U-18` 仍未验收）。整体优先级以[路线图](docs/dev/roadmap.md)为准。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：U21 已于 2026-11-14 通过用户验收；U22 已于 2026-11-15 通过用户验收；U23 已于 2026-11-15 通过页面验收；U24 已于 2026-11-15 通过 AC-U-63～65 页面验收；U25 已于 2026-11-15 通过 AC-U-66～67 页面验收，代码自检与离线构建通过；U8 已按离线能力核对范围完成，WebSearch 未接入、AC-U-18 未验收；U9 fixture、自动化/离线构建门禁及用户页面验收已完成；AC-U-18 仍未验收。详细范围见 [优化计划](docs/plans/active/canvas-workbench-optimization-plan.md)。RM-019 云端与 RM-020 视频仍待评估。
+- 当前目标：存量画布优化与 Q-0～Q-3 验收事实见[计划总导航](docs/plans/README.md)；RM-020 视频工作台分阶段方案草案见[视频工作台方案](docs/plans/active/video-generation-workbench-plan.md)（5 项核心方向已确认，细则待评审，尚未实现代码）；RM-019 云端仍待评估。
 
 ## 开工前必读
 
 按顺序读，读与任务相关的部分，不要凭记忆改代码：
 
-1. [docs/README.md](docs/README.md)：文档地图。
+1. [docs/README.md](docs/README.md)：文档地图；[docs/plans/README.md](docs/plans/README.md)：计划总导航。
 2. [docs/prd.md](docs/prd.md)：需求、范围、优先级。
 3. [docs/dev/roadmap.md](docs/dev/roadmap.md)：当前批次、状态、暂存池。
 4. [docs/dev/process.md](docs/dev/process.md)：阶段、门禁、DoR/DoD。
