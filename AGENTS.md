@@ -9,7 +9,7 @@ AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：工程
 - 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收，整体状态以[路线图](docs/dev/roadmap.md)为准，任务详情见 [M2 阶段手册](docs/plans/stages/M2/m2-workplan.md)。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`），`V1-2` 及后续模块尚未实现；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
+- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）与按用户指令推进的 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 探测/抽帧、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展）已完成代码与离线自检、**均待用户验收**（分别见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`、`docs/dev/evidence/v1-2-media-cas-ffmpeg.md`），`V1-3` 及后续模块尚未实现；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
 
 ## 开工前必读
 
@@ -45,7 +45,7 @@ internal/agenthost/              Windows stdio 代理、隐藏窗口、Job Objec
 internal/domain/{entity,valueobject,event,port}
 internal/service/{project,workflow,run,context,system,permission,...}
 internal/handler/                Wails 绑定：参数转换与错误映射
-internal/infra/{paths,environment,logging,winmsg,persistence,eventbus,audit,workspace}
+internal/infra/{paths,environment,ffmpeg,logging,winmsg,persistence,eventbus,audit,workspace}
 internal/infra/agent/{claudecli,mcp}
 internal/app/                    生命周期、窗口、单实例、自检、Agent 组装
 frontend/src/{api,ui,stores,hooks,styles,...}
@@ -106,7 +106,7 @@ wails3 build
 不要用 `go test ./...`：`frontend/node_modules` 里有第三方 Go 包，会被误扫。新增 Go 包时同步扩展 `. ./internal/...` 的范围。
 
 开发：`wails3 dev`（Taskfile 会设置 `AUDIOUI_HOME` 指向仓库根）。生产：`bin/audio-ui.exe`。
-诊断：`bin/audio-ui.exe --version`、`bin/audio-ui.exe --self-check`。
+诊断：`bin/audio-ui.exe --version`、`bin/audio-ui.exe --self-check`（输出目录、CLI、WebView2 及 `tools/ffmpeg` / PATH FFmpeg 探测结果至 `logs/self-check.json`）。
 环境变量：`AUDIOUI_HOME` 覆盖便携根目录；`AUDIOUI_LOG_STDERR=1` 同时把日志写到 stderr；`AUDIOUI_CLAUDE_PATH` 覆盖原生 Claude CLI 路径。它们都是诊断/开发用途。
 Agent 前提：只使用原生 `claude.exe`（拒绝 `.cmd`），默认复用现有 `~/.claude` profile，以 `--setting-sources=user` 加载用户级 settings（凭据、hooks、供应商切换器如 cc-switch）；项目/本地 settings 与项目 AGENTS.md 不加载。Agent 凭据属适配器例外。M2 起每次节点执行启动一次性运行，App 从 topic 根 → 目标节点路径构建上下文（含该路径所选候选），运行之间不共享 Agent 记忆，不使用 resume；`PromptDock` 已删除，执行入口只来自节点与待处理卡，控制台内不得加提示词输入框。上下文预算 `config.json` 的 `contextTokenBudget` 默认 1,000,000 tokens。
 

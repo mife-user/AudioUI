@@ -15,6 +15,7 @@ type Service struct {
 	version string
 	cli     port.CLIProbe
 	webview port.WebView2Probe
+	ffmpeg  port.FFmpegProbe
 	logs    port.LogTailer
 
 	mu     sync.Mutex
@@ -27,12 +28,18 @@ func New(
 	cli port.CLIProbe,
 	webview port.WebView2Probe,
 	logs port.LogTailer,
+	ffmpeg ...port.FFmpegProbe,
 ) *Service {
+	var ffmpegProbe port.FFmpegProbe
+	if len(ffmpeg) > 0 {
+		ffmpegProbe = ffmpeg[0]
+	}
 	return &Service{
 		layout:  layout,
 		version: version,
 		cli:     cli,
 		webview: webview,
+		ffmpeg:  ffmpegProbe,
 		logs:    logs,
 	}
 }
@@ -53,11 +60,16 @@ func (s *Service) Refresh(ctx context.Context) valueobject.EnvironmentInfo {
 }
 
 func (s *Service) probeLocked(ctx context.Context) valueobject.EnvironmentInfo {
+	var ffmpegStatus valueobject.FFmpegStatus
+	if s.ffmpeg != nil {
+		ffmpegStatus = s.ffmpeg.Detect(ctx)
+	}
 	info := valueobject.EnvironmentInfo{
 		Version:   s.version,
 		Layout:    s.layout,
 		CLI:       s.cli.Detect(ctx),
 		WebView2:  s.webview.Detect(ctx),
+		FFmpeg:    ffmpegStatus,
 		CheckedAt: time.Now(),
 	}
 	s.cached = &info

@@ -83,7 +83,7 @@ func TestGuardRejectsEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"", "../x", `C:\Windows\win.ini`, "\\\\server\\share\\x", "runtime/x", "artifacts/x"} {
+	for _, path := range []string{"", "../x", `C:\Windows\win.ini`, "\\\\server\\share\\x", "runtime/x", "artifacts/x", "tools/ffmpeg/ffmpeg.exe", "secrets.dpapi", "nested/secrets.json", "secrets"} {
 		if _, err := guard.Resolve(path); !errors.Is(err, ErrPathDenied) {
 			t.Fatalf("Resolve(%q) error = %v, want PATH_DENIED", path, err)
 		}

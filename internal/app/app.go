@@ -10,6 +10,7 @@ import (
 
 	"audio-ui/internal/handler"
 	"audio-ui/internal/infra/environment"
+	"audio-ui/internal/infra/ffmpeg"
 	"audio-ui/internal/infra/logging"
 	"audio-ui/internal/infra/paths"
 	"audio-ui/internal/infra/winmsg"
@@ -74,9 +75,10 @@ func Run(cfg Config) int {
 
 	cliProbe := environment.NewClaudeProbe()
 	webviewProbe := environment.NewWebView2Probe()
+	ffmpegProbe := ffmpeg.NewProbe(layout.FFmpegDir)
 
 	if mode == modeSelfCheck {
-		return runSelfCheck(context.Background(), layout, cfg.Version, cliProbe, webviewProbe, logger)
+		return runSelfCheck(context.Background(), layout, cfg.Version, cliProbe, webviewProbe, logger, ffmpegProbe)
 	}
 
 	webviewStatus := webviewProbe.Detect(context.Background())
@@ -87,7 +89,7 @@ func Run(cfg Config) int {
 		return 1
 	}
 
-	systemService := system.New(layout, cfg.Version, cliProbe, webviewProbe, logger.Tailer)
+	systemService := system.New(layout, cfg.Version, cliProbe, webviewProbe, logger.Tailer, ffmpegProbe)
 	systemHandler := handler.NewSystemService(systemService)
 
 	bus := newWailsEventBus()

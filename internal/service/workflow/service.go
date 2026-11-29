@@ -26,6 +26,7 @@ type Options struct {
 	CandidateReader TopicCandidateReader
 	Pending         port.PendingStoreProvider
 	Artifacts       port.ArtifactStoreProvider
+	MediaArtifacts  port.MediaArtifactStoreProvider
 	ContextHasher   port.ContextHasher
 	OnChange        func(projectID string, revision int64, reason string)
 }

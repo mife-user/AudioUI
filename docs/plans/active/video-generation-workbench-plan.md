@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 版本 | 0.1.0 |
-| 状态 | 草案（5 项核心架构方向已由用户确认，细则待评审；尚未实施代码） |
-| 最后更新 | 2026-11-28 |
+| 状态 | 草案（5 项核心架构方向与 `V1-1` v6 契约已确认；`V1-1` 与按用户指令推进的 `V1-2` 代码与离线自检完成、**待用户验收**，`V1-3～V4` 尚未实施代码） |
+| 最后更新 | 2026-11-29 |
 | 适用对象 | 产品、开发、设计 |
 | 关联 | [PRD](../../prd.md)（RM-020）、[路线图](../../dev/roadmap.md)、[ADR-032](../../decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)、[架构](../../architecture.md)、[Agent 协议](../../agent-protocol.md)、[验收标准](../../acceptance.md)、[AI 视频调研](../../dev/ai-video-workflow-research.md) |
 
 > **范围与历史事实边界**：
 > 1. 本文档保留 M0、M1、M2（本地脚本闭环）、U1～U7 / U9 / U10～U25（v5 显式边 DAG、按边版本锁定、箭头重连等；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及代码质量专项 Q-0～Q-7（全部已通过用户验收，前置专项出口已完成）的全部既有实现与用户验收事实，**不回改历史验收结论**。
-> 2. 本文档所规划的多模态节点、异步视频生成端口、帧驱动合成运行时、质检闭环 MCP 工具与 FFmpeg 导出管线**当前均尚未实现代码**。
+> 2. 本文档所规划的 `V1-1`（工程格式 v6 多模态图模型）与按用户指令推进的 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 探测与抽帧、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展）**已完成代码与离线自检、待用户验收**；`V1-3`（`VideoProvider`/Seedance）、`V1-4`（前端多模态 UI）、`V2`～`V4` 节点执行器、帧驱动合成运行时与质检闭环 MCP 工具**当前均尚未实现代码**。
 > 3. 本方案专攻视频生成与工作台内一键直出完整成片 MP4，完全基于 AudioUI 自身 Go + Web + FFmpeg 技术栈从零独立设计，**不引入 3D/游戏引擎，不复用任何外部闭源或专有引擎代码、CLI 命令或协议字段**。
 
 ---
@@ -166,7 +166,7 @@
 | 任务卡 | 阶段 | 关联需求 | 前置依赖 | 涉及模块 / 目录 | 核心交付内容 | 对应验收 |
 |---|---|---|---|---|---|---|
 | `V1-1` | V1 | `F-19` | `Q-4`（已完成） | `internal/domain/entity`、`internal/service/workflow`、`internal/infra/persistence` | 工程格式 v6 多模态图模型（`edgeRole`、`sourceVersion`、`(sourceNodeId, sourcePort, targetNodeId, edgeRole)` 唯一键、`Connect`/`ReconnectTarget` 槽位、新节点类型校验与快照测试）；**代码与离线自检完成，待用户验收**（见 [V1-1 自检证据](../../dev/evidence/v1-1-multimodal-graph-v6.md)） | `AC-V-02`、`AC-V-03` |
-| `V1-2` | V1 | `F-19` | `V1-1` | `internal/infra/persistence`、`internal/infra/ffmpeg`、`internal/infra/paths`、`internal/app/selfcheck.go` | 流式 `MediaArtifactStore`、`meta.json` 索引、`<exe>/tools/ffmpeg` 子进程探测/抽帧封装、`RunGuard` 拒绝读取 `tools/` 与凭据文件及 `--self-check` 扩展 | `AC-V-01`、`AC-V-02` |
+| `V1-2` | V1 | `F-19` | `V1-1` | `internal/infra/persistence`、`internal/infra/ffmpeg`、`internal/infra/paths`、`internal/app/selfcheck.go` | 流式 `MediaArtifactStore`、`meta.json` 索引、`ArtifactStore`/`ReadRunArtifact` 拒读二进制、`<exe>/tools/ffmpeg` 子进程探测/流检查/抽帧封装、`RunGuard` 拒绝读取 `tools/` 与凭据文件及 `--self-check` 扩展；**按用户指令推进，代码与离线自检完成，待用户验收**（见 [V1-2 自检证据](../../dev/evidence/v1-2-media-cas-ffmpeg.md)） | `AC-V-01`、`AC-V-02` |
 | `V1-3` | V1 | `F-19` | `V1-1`、`V1-2` | `internal/domain/port`、`internal/service/mediagen`、`internal/infra/mediagen/seedance`、`internal/handler` | `VideoProvider` 端口、异步任务状态机与重启恢复、火山方舟 Seedance 文/首帧/首尾帧/多参考图适配与 Windows DPAPI 凭据加密（`secrets.dpapi`） | `AC-V-01～04` |
 | `V1-4` | V1 | `F-19` | `Q-5`、`Q-6`（均已完成）、`V1-3` | `frontend/src/canvas/`、`frontend/src/api/`、`frontend/src/stores/` | 前端多模态具名槽位 Handle 连线/箭头重连适配、`image`（本地导入 + 视频抽尾帧快捷建链）与 `video_gen` 节点卡片（内嵌播放器、多版本抽卡切换、费用参数确认） | `AC-V-01～04` |
 | `V2-1` | V2 | `F-20` | `V1-2` | `internal/domain/valueobject`、`internal/service/media`、`internal/infra/media/edgetts` | `audio` 节点领域契约、`audio_bundle@1` / `timing@1` Schema 与 `edge-tts`/云端 TTS/本地音频导入及参数校验 | `AC-V-05` |

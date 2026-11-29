@@ -6,7 +6,7 @@
 
 ## RM-020 混合视频生成与一键成片目标架构（草案，未实现）
 
-> **状态**：草案（用户已确认 5 项核心架构方向及 `V1-1` v6 持久化字段契约；`V1-1` 工程格式 v6 多模态图领域/持久化/Workflow 槽位命令与快照校验已完成代码实现与离线自检，**待用户验收**，见 [V1-1 自检证据](dev/evidence/v1-1-multimodal-graph-v6.md)）。除 `V1-1` 外，以下 `V1-2～V4` 多模态执行/渲染模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+> **状态**：草案（用户已确认 5 项核心架构方向及 `V1-1` v6 持久化字段契约；`V1-1` 工程格式 v6 多模态图领域/持久化/Workflow 槽位命令与快照校验已完成代码实现与离线自检，**待用户验收**，见 [V1-1 自检证据](dev/evidence/v1-1-multimodal-graph-v6.md)；按用户指令推进的 `V1-2` 流式 `MediaArtifactStore`、`infra/ffmpeg` 探测/抽帧封装、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展已完成代码与离线自检，**待用户验收**，见 [V1-2 自检证据](dev/evidence/v1-2-media-cas-ffmpeg.md)）。除 `V1-1`、`V1-2` 底座外，以下 `V1-3～V4` 异步生成节点/渲染/合成模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 ```text
 presentation  React 画布（新增 image / image_gen / audio / video_gen / video_compose / storyboard 节点视图）

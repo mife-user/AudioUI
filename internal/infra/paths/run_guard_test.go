@@ -128,3 +128,69 @@ func TestRunGuardRejectsJunctionInScopedPath(t *testing.T) {
 		t.Fatalf("junction write error = %v, want PATH_DENIED", err)
 	}
 }
+
+func TestRunGuardRejectsToolsAndSecrets(t *testing.T) {
+	appRoot := t.TempDir()
+	runtimeDir := filepath.Join(appRoot, "runtime")
+	toolsFFmpeg := filepath.Join(appRoot, "tools", "ffmpeg", "ffmpeg.exe")
+	secretsFile := filepath.Join(appRoot, "data", "secrets.dpapi")
+	for _, path := range []string{
+		filepath.Join(runtimeDir, "font.txt"),
+		toolsFFmpeg,
+		secretsFile,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	treeDir := filepath.Join(appRoot, "data", "projects", "p_1", "trees", "n_root")
+	stepDir := filepath.Join(treeDir, "steps", "n_current")
+	if err := os.MkdirAll(stepDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stepDir, "note.md"), []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	guard, err := NewRunGuard(treeDir, "n_current", []string{"n_root", "n_current"}, runtimeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootsGuard, err := NewRunGuardWithRoots(treeDir, "n_current", []string{stepDir}, stepDir, runtimeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deniedInputs := []string{
+		toolsFFmpeg,
+		secretsFile,
+		"../../../../tools/ffmpeg/ffmpeg.exe",
+		"../../../secrets.dpapi",
+		"steps/n_current/tools/ffmpeg.exe",
+		"steps/n_current/secrets.dpapi",
+		"steps/n_current/secrets",
+	}
+	for _, g := range []*RunGuard{guard, rootsGuard} {
+		for _, input := range deniedInputs {
+			if _, err := g.Resolve(input); !errors.Is(err, ErrPathDenied) {
+				t.Fatalf("Resolve(%q) = %v, want PATH_DENIED", input, err)
+			}
+			if _, err := g.ResolveRead(input); !errors.Is(err, ErrPathDenied) {
+				t.Fatalf("ResolveRead(%q) = %v, want PATH_DENIED", input, err)
+			}
+			if _, err := g.ResolveWrite(input); !errors.Is(err, ErrPathDenied) {
+				t.Fatalf("ResolveWrite(%q) = %v, want PATH_DENIED", input, err)
+			}
+		}
+		if _, err := g.ResolveRead("steps/n_current/note.md"); err != nil {
+			t.Fatalf("valid ResolveRead failed: %v", err)
+		}
+		if _, err := g.ResolveRead(filepath.Join(runtimeDir, "font.txt")); err != nil {
+			t.Fatalf("valid runtime ResolveRead failed: %v", err)
+		}
+	}
+}

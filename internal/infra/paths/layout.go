@@ -64,6 +64,7 @@ func (r *Resolver) Resolve() (valueobject.Layout, error) {
 	agentDir := filepath.Join(dataDir, "agent")
 	workspaceDir := filepath.Join(dataDir, "workspace", "chain_default")
 	projectsDir := filepath.Join(dataDir, "projects")
+	toolsDir := filepath.Join(root, "tools")
 
 	return valueobject.Layout{
 		Root:         root,
@@ -80,6 +81,9 @@ func (r *Resolver) Resolve() (valueobject.Layout, error) {
 		ConfigFile:   filepath.Join(dataDir, "config.json"),
 		ProjectsDir:  projectsDir,
 		RuntimeDir:   filepath.Join(root, "runtime"),
+		ToolsDir:     toolsDir,
+		FFmpegDir:    filepath.Join(toolsDir, "ffmpeg"),
+		SecretsFile:  filepath.Join(dataDir, "secrets.dpapi"),
 		BackupDir:    filepath.Join(dataDir, "backup", "m1"),
 	}, nil
 }

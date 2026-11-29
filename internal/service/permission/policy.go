@@ -14,7 +14,7 @@ import (
 var (
 	shellMetaPattern      = regexp.MustCompile("[|&;<>`$(){}]")
 	destructivePattern    = regexp.MustCompile(`(?i)(\bformat\b|\bdiskpart\b|\bmkfs\b|\bshutdown\b|\breboot\b|\bbcdedit\b|\breg\s+delete\b|rm\s+-rf\s+[\\/]|rd\s+/s|del\s+/[fsq])`)
-	bashUnsafePathPattern = regexp.MustCompile(`(?i)(~|%[a-z_]+%|\$home|[a-z]:|\\\\|(^|\s)/|\.\.|(^|[\s/])(runtime|artifacts)([\\/]|$))`)
+	bashUnsafePathPattern = regexp.MustCompile(`(?i)(~|%[a-z_]+%|\$home|[a-z]:|\\\\|(^|\s)/|\.\.|(^|[\s\\/])(runtime|artifacts|tools)([\\/\s]|$)|(^|[\s\\/])secrets(\.[a-z0-9_-]+)*([\\/\s]|$))`)
 	bashWriteFlagPattern  = regexp.MustCompile(`(?i)(--output|-fprintf|-fprint|-fls|-execdir|-exec|-ok|-delete|--ext-diff)`)
 )
 

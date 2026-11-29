@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"audio-ui/internal/domain/valueobject"
 )
@@ -16,13 +17,14 @@ var ErrWorkspaceScopeInvalid = errors.New("WORKSPACE_SCOPE_INVALID")
 // writes only the current node step, while Resolve intentionally retains the
 // broader topic-tree boundary used by the cooperative Bash policy.
 type RunGuard struct {
-	tree      *Guard
-	runtime   *Guard
-	readRoots  []string
-	readGuards []*Guard
-	writeRoot  string
-	currentID string
-	chainPath []string
+	tree           *Guard
+	runtime        *Guard
+	protectedRoots []string
+	readRoots      []string
+	readGuards     []*Guard
+	writeRoot      string
+	currentID      string
+	chainPath      []string
 }
 
 func NewRunGuard(treeDir, currentNodeID string, chainPath []string, sharedRuntimeDir ...string) (*RunGuard, error) {
@@ -78,17 +80,12 @@ func NewRunGuard(treeDir, currentNodeID string, chainPath []string, sharedRuntim
 		readRoots = append(readRoots, filepath.Join(treeAbs, "steps", nodeID))
 	}
 	var runtime *Guard
+	var protectedRoots []string
 	if len(sharedRuntimeDir) > 0 && sharedRuntimeDir[0] != "" {
-		runtimeAbs, absErr := filepath.Abs(sharedRuntimeDir[0])
-		if absErr != nil {
-			return nil, fmt.Errorf("%w: runtime path: %v", ErrWorkspaceScopeInvalid, absErr)
-		}
-		if err := rejectReparseAncestors(runtimeAbs); err != nil {
-			return nil, err
-		}
-		runtime, err = NewGuard(runtimeAbs, runtimeAbs)
-		if err != nil {
-			return nil, fmt.Errorf("%w: runtime path: %v", ErrWorkspaceScopeInvalid, err)
+		var rtErr error
+		runtime, protectedRoots, rtErr = resolveSharedRuntimeGuard(sharedRuntimeDir[0])
+		if rtErr != nil {
+			return nil, rtErr
 		}
 	}
 	readGuards, err := runReadGuards(readRoots)
@@ -96,12 +93,14 @@ func NewRunGuard(treeDir, currentNodeID string, chainPath []string, sharedRuntim
 		return nil, err
 	}
 	return &RunGuard{
-		tree:      base,
-		runtime:   runtime,
-		readRoots: readRoots, readGuards: readGuards,
-		writeRoot: filepath.Join(treeAbs, "steps", currentNodeID),
-		currentID: currentNodeID,
-		chainPath: append([]string(nil), chainPath...),
+		tree:           base,
+		runtime:        runtime,
+		protectedRoots: protectedRoots,
+		readRoots:      readRoots,
+		readGuards:     readGuards,
+		writeRoot:      filepath.Join(treeAbs, "steps", currentNodeID),
+		currentID:      currentNodeID,
+		chainPath:      append([]string(nil), chainPath...),
 	}, nil
 }
 
@@ -143,21 +142,17 @@ func NewRunGuardWithRoots(cwdDir, currentNodeID string, readRoots []string, writ
 		return nil, err
 	}
 	var runtime *Guard
+	var protectedRoots []string
 	if len(sharedRuntimeDir) > 0 && sharedRuntimeDir[0] != "" {
-		runtimeAbs, absErr := filepath.Abs(sharedRuntimeDir[0])
-		if absErr != nil {
-			return nil, fmt.Errorf("%w: runtime path: %v", ErrWorkspaceScopeInvalid, absErr)
-		}
-		if err := rejectReparseAncestors(runtimeAbs); err != nil {
-			return nil, err
-		}
-		runtime, err = NewGuard(runtimeAbs, runtimeAbs)
-		if err != nil {
-			return nil, fmt.Errorf("%w: runtime path: %v", ErrWorkspaceScopeInvalid, err)
+		var rtErr error
+		runtime, protectedRoots, rtErr = resolveSharedRuntimeGuard(sharedRuntimeDir[0])
+		if rtErr != nil {
+			return nil, rtErr
 		}
 	}
 	return &RunGuard{
-		tree: base, runtime: runtime, readRoots: readAbs, readGuards: readGuards,
+		tree: base, runtime: runtime, protectedRoots: protectedRoots,
+		readRoots: readAbs, readGuards: readGuards,
 		writeRoot: writeAbs, currentID: currentNodeID,
 	}, nil
 }
@@ -198,12 +193,28 @@ func validateRunDirectory(path string) error {
 // Resolve enforces only the topic-tree boundary. It is used for Bash because
 // shell write targets cannot be parsed reliably in M2 (RM-017).
 func (g *RunGuard) Resolve(input string) (string, error) {
-	return g.tree.Resolve(input)
+	if err := g.rejectProtectedInput(input); err != nil {
+		return "", err
+	}
+	resolved, err := g.tree.Resolve(input)
+	if err != nil {
+		return "", err
+	}
+	if err := g.rejectProtectedTarget(resolved); err != nil {
+		return "", err
+	}
+	return resolved, nil
 }
 
 func (g *RunGuard) ResolveRead(input string) (string, error) {
+	if err := g.rejectProtectedInput(input); err != nil {
+		return "", err
+	}
 	resolved, err := g.tree.Resolve(input)
 	if err == nil {
+		if err := g.rejectProtectedTarget(resolved); err != nil {
+			return "", err
+		}
 		for _, root := range g.readRoots {
 			if within(root, resolved) {
 				return resolved, nil
@@ -213,11 +224,21 @@ func (g *RunGuard) ResolveRead(input string) (string, error) {
 	if filepath.IsAbs(input) || filepath.VolumeName(input) != "" {
 		absolute, absErr := filepath.Abs(input)
 		if absErr == nil {
+			if err := g.rejectProtectedTarget(absolute); err != nil {
+				return "", err
+			}
 			for _, guard := range g.readGuards {
 				if within(guard.Workspace, absolute) {
 					relative, relErr := filepath.Rel(guard.Workspace, absolute)
 					if relErr == nil {
-						return guard.Resolve(relative)
+						resolvedRead, resolveErr := guard.Resolve(relative)
+						if resolveErr != nil {
+							return "", resolveErr
+						}
+						if err := g.rejectProtectedTarget(resolvedRead); err != nil {
+							return "", err
+						}
+						return resolvedRead, nil
 					}
 				}
 			}
@@ -230,9 +251,15 @@ func (g *RunGuard) ResolveRead(input string) (string, error) {
 		}
 		absolute, absErr := filepath.Abs(runtimePath)
 		if absErr == nil && within(g.runtime.Workspace, absolute) {
+			if err := g.rejectProtectedTarget(absolute); err != nil {
+				return "", err
+			}
 			relative, relErr := filepath.Rel(g.runtime.Workspace, absolute)
 			if relErr == nil {
 				if resolved, resolveErr := g.runtime.Resolve(relative); resolveErr == nil {
+					if err := g.rejectProtectedTarget(resolved); err != nil {
+						return "", err
+					}
 					return resolved, nil
 				}
 			}
@@ -242,8 +269,14 @@ func (g *RunGuard) ResolveRead(input string) (string, error) {
 }
 
 func (g *RunGuard) ResolveWrite(input string) (string, error) {
+	if err := g.rejectProtectedInput(input); err != nil {
+		return "", err
+	}
 	resolved, err := g.tree.Resolve(input)
 	if err != nil {
+		return "", err
+	}
+	if err := g.rejectProtectedTarget(resolved); err != nil {
 		return "", err
 	}
 	if !within(g.writeRoot, resolved) {
@@ -284,4 +317,88 @@ func rejectReparseAncestors(target string) error {
 
 func IsWorkspaceScopeInvalid(err error) bool {
 	return errors.Is(err, ErrWorkspaceScopeInvalid)
+}
+
+func resolveSharedRuntimeGuard(sharedRuntimeDir string) (*Guard, []string, error) {
+	runtimeAbs, absErr := filepath.Abs(sharedRuntimeDir)
+	if absErr != nil {
+		return nil, nil, fmt.Errorf("%w: runtime path: %v", ErrWorkspaceScopeInvalid, absErr)
+	}
+	if isToolsOrSecretsName(filepath.Base(runtimeAbs)) {
+		return nil, nil, fmt.Errorf("%w: runtime path points to protected target", ErrWorkspaceScopeInvalid)
+	}
+	if err := rejectReparseAncestors(runtimeAbs); err != nil {
+		return nil, nil, err
+	}
+	runtimeGuard, err := NewGuard(runtimeAbs, runtimeAbs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: runtime path: %v", ErrWorkspaceScopeInvalid, err)
+	}
+	appRoot := filepath.Dir(runtimeAbs)
+	protectedRoots := []string{
+		filepath.Join(appRoot, "tools"),
+		filepath.Join(appRoot, "data", "secrets"),
+	}
+	return runtimeGuard, protectedRoots, nil
+}
+
+func (g *RunGuard) rejectProtectedInput(input string) error {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" {
+		return nil
+	}
+	if !filepath.IsAbs(trimmed) && filepath.VolumeName(trimmed) == "" {
+		if part, protected := firstToolsOrSecretsSegment(trimmed); protected {
+			return fmt.Errorf("%w: protected path segment %s", ErrPathDenied, part)
+		}
+	}
+	if isSecretBaseName(filepath.Base(trimmed)) {
+		return fmt.Errorf("%w: protected credential file", ErrPathDenied)
+	}
+	return nil
+}
+
+func firstToolsOrSecretsSegment(rel string) (string, bool) {
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if isToolsOrSecretsName(part) {
+			return part, true
+		}
+	}
+	return "", false
+}
+
+func (g *RunGuard) rejectProtectedTarget(abs string) error {
+	clean := filepath.Clean(abs)
+	if isSecretBaseName(filepath.Base(clean)) {
+		return fmt.Errorf("%w: protected credential file", ErrPathDenied)
+	}
+	for _, root := range g.protectedRoots {
+		if within(root, clean) {
+			return fmt.Errorf("%w: protected directory %s", ErrPathDenied, filepath.Base(root))
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		if isSecretBaseName(filepath.Base(resolved)) {
+			return fmt.Errorf("%w: protected credential file", ErrPathDenied)
+		}
+		for _, root := range g.protectedRoots {
+			if within(root, resolved) {
+				return fmt.Errorf("%w: protected directory %s", ErrPathDenied, filepath.Base(root))
+			}
+		}
+	}
+	return nil
+}
+
+func isToolsOrSecretsName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return lower == "tools" || isSecretBaseName(lower)
+}
+
+func isSecretBaseName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return lower == "secrets" || strings.HasPrefix(lower, "secrets.")
 }

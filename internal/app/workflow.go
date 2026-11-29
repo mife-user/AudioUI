@@ -30,6 +30,7 @@ func newWorkflowSetup(layout valueobject.Layout, projectService *project.Service
 		CandidateReader: candidates,
 		Pending:         persistence.NewPendingStoreProvider(layout),
 		Artifacts:       artifactStores,
+		MediaArtifacts:  persistence.NewMediaArtifactStoreProvider(layout),
 		ContextHasher:   workflowContextHasher{builder: contextBuilder},
 		OnChange:        changed,
 	})

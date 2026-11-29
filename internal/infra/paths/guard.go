@@ -66,11 +66,8 @@ func (g *Guard) Resolve(input string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: path escapes workspace", ErrPathDenied)
 	}
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		lower := strings.ToLower(part)
-		if lower == "runtime" || lower == "artifacts" {
-			return "", fmt.Errorf("%w: protected directory %s", ErrPathDenied, part)
-		}
+	if part, protected := firstProtectedSegment(rel); protected {
+		return "", fmt.Errorf("%w: protected directory %s", ErrPathDenied, part)
 	}
 
 	if err := g.rejectReparse(abs); err != nil {
@@ -85,6 +82,11 @@ func (g *Guard) Resolve(input string) (string, error) {
 		if err == nil {
 			if !within(g.Workspace, resolved) {
 				return "", fmt.Errorf("%w: symlink/junction escape", ErrPathDenied)
+			}
+			if resolvedRel, relErr := filepath.Rel(g.Workspace, resolved); relErr == nil {
+				if part, protected := firstProtectedSegment(resolvedRel); protected {
+					return "", fmt.Errorf("%w: protected directory %s", ErrPathDenied, part)
+				}
 			}
 			break
 		}
@@ -145,4 +147,21 @@ func within(root, target string) bool {
 
 func IsPathDenied(err error) bool {
 	return errors.Is(err, ErrPathDenied)
+}
+
+func isProtectedPathSegment(part string) bool {
+	lower := strings.ToLower(strings.TrimSpace(part))
+	return lower == "runtime" || lower == "artifacts" || lower == "tools" || lower == "secrets" || strings.HasPrefix(lower, "secrets.")
+}
+
+func firstProtectedSegment(rel string) (string, bool) {
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if isProtectedPathSegment(part) {
+			return part, true
+		}
+	}
+	return "", false
 }

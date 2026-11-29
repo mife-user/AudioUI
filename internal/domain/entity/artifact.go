@@ -20,6 +20,39 @@ type Artifact struct {
 	CreatedAt string                 `json:"createdAt"`
 }
 
+// MediaArtifactStorageKind marks content-addressed binary media directories
+// under artifacts/<sha256>/ so JSON ArtifactStore refuses direct text reads.
+const MediaArtifactStorageKind = "media_blob"
+
+// MediaArtifactMeta is persisted beside a streamed binary media blob in meta.json.
+type MediaArtifactMeta struct {
+	Storage      string                `json:"storage"`
+	MediaKind    valueobject.MediaKind `json:"mediaKind"`
+	Extension    string                `json:"extension"`
+	BlobFile     string                `json:"blobFile"`
+	MIMEType     string                `json:"mimeType,omitempty"`
+	SizeBytes    int64                 `json:"sizeBytes"`
+	NodeID       string                `json:"nodeId"`
+	CreatedAt    string                `json:"createdAt"`
+	SourceRunID  string                `json:"sourceRunId,omitempty"`
+	SourceTaskID string                `json:"sourceTaskId,omitempty"`
+}
+
+// MediaArtifact describes one immutable binary media object in MediaArtifactStore.
+type MediaArtifact struct {
+	ID           string                `json:"id"`
+	MediaKind    valueobject.MediaKind `json:"mediaKind"`
+	Extension    string                `json:"extension"`
+	BlobFile     string                `json:"blobFile"`
+	MIMEType     string                `json:"mimeType,omitempty"`
+	SizeBytes    int64                 `json:"sizeBytes"`
+	NodeID       string                `json:"nodeId"`
+	Path         string                `json:"path"`
+	CreatedAt    string                `json:"createdAt"`
+	SourceRunID  string                `json:"sourceRunId,omitempty"`
+	SourceTaskID string                `json:"sourceTaskId,omitempty"`
+}
+
 // TopicCandidate is one output port from an applied topic artifact.
 type TopicCandidate struct {
 	NodeID string `json:"nodeId,omitempty"`
