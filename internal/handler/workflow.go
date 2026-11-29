@@ -36,14 +36,14 @@ type ReconnectTargetRequest struct {
 }
 
 func (h *WorkflowService) AddNode(request AddNodeRequest) (entity.GraphMutationReceipt, error) {
-	request.ProjectID = strings.TrimSpace(request.ProjectID)
-	if request.ProjectID == "" {
-		return entity.GraphMutationReceipt{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(request.ProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	projectValue, err := h.service.AddNode(ctx, workflow.AddNodeInput{
-		ProjectID:       strings.TrimSpace(request.ProjectID),
+		ProjectID:       projectID,
 		Type:            valueobject.NodeType(strings.TrimSpace(request.Type)),
 		Title:           strings.TrimSpace(request.Title),
 		Parent:          strings.TrimSpace(request.Parent),
@@ -63,12 +63,12 @@ func (h *WorkflowService) AddNode(request AddNodeRequest) (entity.GraphMutationR
 func (h *WorkflowService) Connect(sourceID, targetID, projectID string) (entity.GraphMutationReceipt, error) {
 	sourceID = strings.TrimSpace(sourceID)
 	targetID = strings.TrimSpace(targetID)
-	projectID = strings.TrimSpace(projectID)
 	if sourceID == "" || targetID == "" {
 		return entity.GraphMutationReceipt{}, errors.New("连接起点与目标节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.GraphMutationReceipt{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -136,12 +136,12 @@ func (h *WorkflowService) SetEdgeScriptVersion(edgeID string, version int, proje
 
 func (h *WorkflowService) MoveNode(id string, x, y float64, projectID string) (entity.GraphMutationReceipt, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.GraphMutationReceipt{}, errors.New("节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.GraphMutationReceipt{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -154,12 +154,12 @@ func (h *WorkflowService) MoveNode(id string, x, y float64, projectID string) (e
 
 func (h *WorkflowService) SetNodeLayout(id string, x, y, width, height float64, projectID string) (entity.GraphMutationReceipt, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.GraphMutationReceipt{}, errors.New("节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.GraphMutationReceipt{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -172,12 +172,12 @@ func (h *WorkflowService) SetNodeLayout(id string, x, y, width, height float64, 
 
 func (h *WorkflowService) SetNodeCollapsed(id string, collapsed bool, projectID string) (entity.GraphMutationReceipt, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.GraphMutationReceipt{}, errors.New("节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.GraphMutationReceipt{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -190,12 +190,12 @@ func (h *WorkflowService) SetNodeCollapsed(id string, collapsed bool, projectID 
 
 func (h *WorkflowService) UpdateNodeParams(id, title string, params entity.NodeParams, projectID string) (entity.GraphMutationReceipt, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.GraphMutationReceipt{}, errors.New("节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.GraphMutationReceipt{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -208,9 +208,12 @@ func (h *WorkflowService) UpdateNodeParams(id, title string, params entity.NodeP
 
 func (h *WorkflowService) SelectNode(id, projectID string) (entity.GraphMutationReceipt, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.GraphMutationReceipt{}, errors.New("节点 ID 不能为空")
+	}
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -221,6 +224,14 @@ func (h *WorkflowService) SelectNode(id, projectID string) (entity.GraphMutation
 	return mutationReceipt(projectValue, id), nil
 }
 
+func requireProjectID(projectID string) (string, error) {
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return "", errors.New("工程 ID 不能为空")
+	}
+	return projectID, nil
+}
+
 func mutationReceipt(projectValue entity.Project, nodeID string) entity.GraphMutationReceipt {
 	return entity.GraphMutationReceipt{
 		ProjectID: projectValue.ID, ProjectRevision: projectValue.Revision, NodeID: nodeID,
@@ -228,9 +239,9 @@ func mutationReceipt(projectValue entity.Project, nodeID string) entity.GraphMut
 }
 
 func (h *WorkflowService) ListPending(projectID string) ([]entity.Pending, error) {
-	projectID = strings.TrimSpace(projectID)
-	if projectID == "" {
-		return nil, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -239,12 +250,12 @@ func (h *WorkflowService) ListPending(projectID string) ([]entity.Pending, error
 
 func (h *WorkflowService) GetPending(id, projectID string) (entity.PendingDetail, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.PendingDetail{}, errors.New("待应用 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.PendingDetail{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.PendingDetail{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -253,12 +264,12 @@ func (h *WorkflowService) GetPending(id, projectID string) (entity.PendingDetail
 
 func (h *WorkflowService) ApplyPending(id string, force bool, projectID string) (entity.Project, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.Project{}, errors.New("待应用 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.Project{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.Project{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -267,12 +278,12 @@ func (h *WorkflowService) ApplyPending(id string, force bool, projectID string) 
 
 func (h *WorkflowService) DiscardPending(id, projectID string) (entity.Project, error) {
 	id = strings.TrimSpace(id)
-	projectID = strings.TrimSpace(projectID)
 	if id == "" {
 		return entity.Project{}, errors.New("待应用 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.Project{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.Project{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -281,12 +292,12 @@ func (h *WorkflowService) DiscardPending(id, projectID string) (entity.Project, 
 
 func (h *WorkflowService) GetTopicCandidates(nodeID, projectID string) ([]entity.TopicCandidate, error) {
 	nodeID = strings.TrimSpace(nodeID)
-	projectID = strings.TrimSpace(projectID)
 	if nodeID == "" {
 		return nil, errors.New("节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return nil, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -295,12 +306,12 @@ func (h *WorkflowService) GetTopicCandidates(nodeID, projectID string) ([]entity
 
 func (h *WorkflowService) GetScriptVersion(nodeID string, version int, projectID string) (entity.ScriptVersionDetail, error) {
 	nodeID = strings.TrimSpace(nodeID)
-	projectID = strings.TrimSpace(projectID)
 	if nodeID == "" {
 		return entity.ScriptVersionDetail{}, errors.New("节点 ID 不能为空")
 	}
-	if projectID == "" {
-		return entity.ScriptVersionDetail{}, errors.New("工程 ID 不能为空")
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.ScriptVersionDetail{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

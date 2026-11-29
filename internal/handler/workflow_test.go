@@ -360,6 +360,44 @@ func TestWorkflowHandlerReconnectTargetRequiresCompleteIdentity(t *testing.T) {
 	}
 }
 
+func TestWorkflowHandlerSelectNodeRequiresProjectScope(t *testing.T) {
+	h := newWorkflowHandler(t)
+	projectID := activeProjectID(t, h)
+	if _, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "topic", Title: "选题"}); err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "prompt", Title: "提示词"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := h.service.WorkspaceView(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.SelectNode(prompt.NodeID, " "); err == nil || err.Error() != "工程 ID 不能为空" {
+		t.Fatalf("missing project ID error = %v", err)
+	}
+	after, err := h.service.WorkspaceView(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Project.ActiveNodeID != before.Project.ActiveNodeID || after.Project.Revision != before.Project.Revision {
+		t.Fatalf("missing project ID changed project: before=%+v after=%+v", before.Project, after.Project)
+	}
+
+	if _, err := h.SelectNode(prompt.NodeID, "p_other"); !errors.Is(err, workflow.ErrProjectChanged) {
+		t.Fatalf("wrong project ID error = %v, want PROJECT_CHANGED", err)
+	}
+	selected, err := h.SelectNode(prompt.NodeID, " "+projectID+" ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.ProjectID != projectID || selected.NodeID != prompt.NodeID || selected.ProjectRevision != before.Project.Revision {
+		t.Fatalf("select receipt = %+v, before revision = %d", selected, before.Project.Revision)
+	}
+}
+
 func TestWorkflowHandlerValidation(t *testing.T) {
 	h := newWorkflowHandler(t)
 	if _, err := h.AddNode(AddNodeRequest{ProjectID: activeProjectID(t, h), Type: "render"}); !errors.Is(err, workflow.ErrUnknownNodeType) {
