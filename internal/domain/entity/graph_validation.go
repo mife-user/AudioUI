@@ -6,7 +6,7 @@ import (
 	"audio-ui/internal/domain/valueobject"
 )
 
-// Validate checks typed node connection and provenance rules.
+// Validate applies the project-version-specific graph, provenance, and Script-version rules.
 func (g *Graph) Validate() error {
 	if g.project.Version >= valueobject.DAGProjectVersion {
 		return g.validateDAG()

@@ -21,8 +21,8 @@ type runLock struct {
 	Members         map[string]struct{}
 }
 
-// AcquireRunLock records the topic-root-to-target path of an in-flight run.
-// M2-07 calls this when a run starts; M2-02 only enforces the read-only set.
+// AcquireRunLock records a topic-root-to-target path lock for the single-path API.
+// DAG runs lock their frozen snapshot scope through BeginRunWithOptions.
 func (s *Service) AcquireRunLock(ctx context.Context, runID, treeID, nodeID string, chainPath []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

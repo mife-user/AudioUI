@@ -311,8 +311,7 @@ func (v *View) Resolver() port.ScopedPathResolver {
 	return v.runGuard
 }
 
-// Scope is empty for the legacy direct view, which is not a run-scoped
-// overlay and must not be used to construct M2 path context.
+// Scope is empty for a direct workspace view because it has no run-snapshot scope.
 func (v *View) Scope() port.WorkspaceScope {
 	if v.projectID == "" {
 		return port.WorkspaceScope{}

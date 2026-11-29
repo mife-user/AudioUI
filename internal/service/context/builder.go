@@ -238,8 +238,7 @@ func (b *Builder) BuildRunContext(ctx context.Context, project entity.Project, n
 }
 
 // InputHashes recomputes the graph-ancestor and target-parameter fingerprints
-// independently of budget, representation, or mutable workspace files. It is
-// suitable for a future pending-application check; ContextHash is empty.
+// used for pending-result validation, excluding rendered context and workspace files.
 func (b *Builder) InputHashes(ctx context.Context, input Input) (valueobject.ContextHashes, error) {
 	resolved, err := b.resolve(ctx, input, false)
 	if err != nil {

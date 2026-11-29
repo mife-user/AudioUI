@@ -518,8 +518,7 @@ func (s *Service) UpdateNodeParams(ctx context.Context, id, title string, params
 	return saved, nil
 }
 
-// EnsureExecutable is the M2-07 pre-run guard: locked nodes and nodes on a
-// run path cannot start another run. Draft nodes are not runnable.
+// EnsureExecutable rejects locked nodes and targets that cannot produce a valid run snapshot.
 func (s *Service) EnsureExecutable(ctx context.Context, nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

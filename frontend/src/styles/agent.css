@@ -262,6 +262,7 @@
   background: var(--bg-elev);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   box-shadow: var(--shadow-dialog);
 }
 
@@ -344,8 +345,10 @@
 }
 
 .agent-console-body {
-  padding: 12px;
-  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: var(--s3) var(--s3) 36px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 10px;

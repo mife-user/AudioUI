@@ -2337,17 +2337,6 @@
   color: var(--muted);
 }
 
-.agent-console {
-  overflow: hidden;
-}
-
-.agent-console-body {
-  min-height: 0;
-  flex: 1;
-  padding-bottom: 36px;
-  overflow: hidden;
-}
-
 .agent-recovery-panel {
   min-height: 0;
   max-height: 48%;
