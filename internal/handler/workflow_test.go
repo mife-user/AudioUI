@@ -494,3 +494,46 @@ func TestWorkflowHandlerConnectSlotReconnectAndSetEdgeSourceVersion(t *testing.T
 		t.Fatalf("reopened slot edges = %+v", reopened.Edges)
 	}
 }
+
+func TestWorkflowHandlerReconnectTargetNormalizesOmittedDefaultSlotFields(t *testing.T) {
+	h, projects := newWorkflowHandlerWithProjectService(t)
+	projectID := activeProjectID(t, h)
+	promptReceipt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "prompt", Title: "提示词"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vidAReceipt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "video_gen", Title: "视频 A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vidBReceipt, err := h.AddNode(AddNodeRequest{ProjectID: projectID, Type: "video_gen", Title: "视频 B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Connect(promptReceipt.NodeID, vidAReceipt.NodeID, projectID); err != nil {
+		t.Fatalf("Connect error = %v", err)
+	}
+	view, err := h.service.WorkspaceView(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Project.Edges) != 1 {
+		t.Fatalf("edges = %+v", view.Project.Edges)
+	}
+	expected := view.Project.Edges[0]
+	expected.SourcePort = ""
+	expected.EdgeRole = ""
+	if _, err := h.ReconnectTarget(ReconnectTargetRequest{
+		ProjectID: projectID, ExpectedEdge: expected, TargetNodeID: vidBReceipt.NodeID,
+	}); err != nil {
+		t.Fatalf("ReconnectTarget with omitted default slot fields error = %v", err)
+	}
+	reopened, err := projects.Open(context.Background(), projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.Edges) != 1 || reopened.Edges[0].TargetNodeID != vidBReceipt.NodeID ||
+		reopened.Edges[0].SourcePort != valueobject.DefaultEdgePort || reopened.Edges[0].EdgeRole != valueobject.EdgeRoleDefault {
+		t.Fatalf("reopened edges = %+v", reopened.Edges)
+	}
+}

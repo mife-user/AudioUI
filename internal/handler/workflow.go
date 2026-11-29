@@ -143,10 +143,11 @@ func (h *WorkflowService) ReconnectTarget(request ReconnectTargetRequest) (entit
 	request.ExpectedEdge.Kind = strings.TrimSpace(request.ExpectedEdge.Kind)
 	request.ExpectedEdge.EdgeRole = valueobject.EdgeRole(strings.TrimSpace(string(request.ExpectedEdge.EdgeRole)))
 	if request.ProjectID == "" || request.TargetNodeID == "" || request.ExpectedEdge.ID == "" ||
-		request.ExpectedEdge.SourceNodeID == "" || request.ExpectedEdge.SourcePort == "" ||
-		request.ExpectedEdge.TargetNodeID == "" || request.ExpectedEdge.Kind == "" || request.ExpectedEdge.EdgeRole == "" {
+		request.ExpectedEdge.SourceNodeID == "" || request.ExpectedEdge.TargetNodeID == "" ||
+		request.ExpectedEdge.Kind == "" {
 		return entity.GraphMutationReceipt{}, errors.New("连接身份、目标与工程 ID 不能为空")
 	}
+	request.ExpectedEdge = request.ExpectedEdge.WithDefaults()
 	projectID, err := requireProjectID(request.ProjectID)
 	if err != nil {
 		return entity.GraphMutationReceipt{}, err

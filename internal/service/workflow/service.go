@@ -93,6 +93,10 @@ func (s *Service) AddNode(ctx context.Context, input AddNodeInput) (entity.Proje
 		if err != nil {
 			return entity.Project{}, err
 		}
+		if project.Version >= valueobject.MultimodalDAGProjectVersion &&
+			!entity.ValidateEdgeSlotCompatibility(parent.Type, node.Type, valueobject.EdgeRoleDefault) {
+			return entity.Project{}, fmt.Errorf("%w: %s cannot connect to %s slot %q", ErrNodeConnectionInvalid, parent.Type, node.Type, valueobject.EdgeRoleDefault)
+		}
 		if err := s.ensureEditable(parent.ID); err != nil {
 			return entity.Project{}, err
 		}
@@ -209,7 +213,7 @@ func (s *Service) ConnectSlot(ctx context.Context, input ConnectInput) (entity.P
 		if !entity.TargetSupportsEdgeRole(target.Type, role) {
 			return entity.Project{}, fmt.Errorf("%w: %s does not accept edgeRole %q", ErrNodeConnectionInvalid, target.Type, role)
 		}
-		if role != valueobject.EdgeRoleDefault && !entity.ValidateEdgeSlotCompatibility(source.Type, target.Type, role) {
+		if !entity.ValidateEdgeSlotCompatibility(source.Type, target.Type, role) {
 			return entity.Project{}, fmt.Errorf("%w: %s cannot connect to %s slot %q", ErrNodeConnectionInvalid, source.Type, target.Type, role)
 		}
 		if _, exists := graph.EdgeBySlot(input.SourceNodeID, sourcePort, input.TargetNodeID, role); exists {
@@ -376,7 +380,7 @@ func (s *Service) ReconnectTargetSlot(ctx context.Context, input ReconnectTarget
 		if !entity.TargetSupportsEdgeRole(target.Type, newRole) {
 			return entity.Project{}, fmt.Errorf("%w: %s does not accept edgeRole %q", ErrNodeConnectionInvalid, target.Type, newRole)
 		}
-		if newRole != valueobject.EdgeRoleDefault && !entity.ValidateEdgeSlotCompatibility(source.Type, target.Type, newRole) {
+		if !entity.ValidateEdgeSlotCompatibility(source.Type, target.Type, newRole) {
 			return entity.Project{}, fmt.Errorf("%w: %s cannot connect to %s slot %q", ErrNodeConnectionInvalid, source.Type, target.Type, newRole)
 		}
 		if _, exists := graph.EdgeBySlot(edge.SourceNodeID, newSourcePort, newTargetID, newRole); exists {
@@ -497,7 +501,11 @@ func (s *Service) setEdgeSourceVersion(ctx context.Context, edgeID string, versi
 	if edge.SourceVersion == version {
 		return project, nil
 	}
-	if err := s.ensureEditable(edge.SourceNodeID, edge.TargetNodeID); err != nil {
+	descendants, err := graph.Subtree(edge.TargetNodeID)
+	if err != nil {
+		return entity.Project{}, err
+	}
+	if err := s.ensureEditable(append(descendants, edge.SourceNodeID)...); err != nil {
 		return entity.Project{}, err
 	}
 	for i := range project.Edges {
@@ -505,10 +513,6 @@ func (s *Service) setEdgeSourceVersion(ctx context.Context, edgeID string, versi
 			project.Edges[i].SourceVersion = version
 			break
 		}
-	}
-	descendants, err := graph.Subtree(edge.TargetNodeID)
-	if err != nil {
-		return entity.Project{}, err
 	}
 	markSubtreeStale(&project, descendants)
 	if err := validateFinalGraph(&project); err != nil {

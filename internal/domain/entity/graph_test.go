@@ -534,6 +534,21 @@ func TestV6MultimodalGraphValidationAndMultiSlotEdges(t *testing.T) {
 			},
 		},
 		{
+			name: "assetVersions artifactId with whitespace",
+			mutate: func(p *Project) {
+				p.Nodes[1].AssetVersions[0].ArtifactID = " sha256:img_v1 "
+			},
+		},
+		{
+			name: "incompatible source on named slot",
+			mutate: func(p *Project) {
+				p.Edges = append(p.Edges, Edge{
+					ID: "e_bad_slot_src", SourceNodeID: "n_audio", SourcePort: valueobject.DefaultEdgePort,
+					TargetNodeID: "n_video", Kind: EdgeKindConnection, EdgeRole: valueobject.EdgeRoleFirstFrame, SourceVersion: 1,
+				})
+			},
+		},
+		{
 			name: "multimodal node rejected on v5",
 			mutate: func(p *Project) {
 				p.Version = valueobject.VersionedDAGProjectVersion
@@ -684,6 +699,15 @@ func TestValidateEdgeSlotCompatibility(t *testing.T) {
 	if ValidateEdgeSlotCompatibility(valueobject.NodeTypeImage, valueobject.NodeTypeAgent, valueobject.EdgeRoleFirstFrame) {
 		t.Fatal("expected non-multimodal target to reject named slot role")
 	}
+	if !MultimodalRoleAcceptsSource(valueobject.NodeTypeStoryboard, valueobject.EdgeRoleDefault, valueobject.NodeTypeStoryboard) {
+		t.Fatal("expected storyboard -> storyboard:default to be accepted")
+	}
+	if !ValidateEdgeSlotCompatibility(valueobject.NodeTypeStoryboard, valueobject.NodeTypeStoryboard, valueobject.EdgeRoleDefault) {
+		t.Fatal("expected storyboard -> storyboard:default to be compatible")
+	}
+	if ValidateEdgeSlotCompatibility(valueobject.NodeTypeImage, valueobject.NodeTypeVideoGen, valueobject.EdgeRoleDefault) {
+		t.Fatal("expected image -> video_gen:default to be rejected")
+	}
 }
 
 func TestAgentSnapshotRejectsMultimodalAncestors(t *testing.T) {
@@ -759,5 +783,203 @@ func TestAgentSnapshotRejectsMultimodalAncestors(t *testing.T) {
 		if err := withRole.Validate(); !errors.Is(err, ErrGraphInvalid) {
 			t.Fatalf("tampered named edgeRole Validate() = %v, want GRAPH_INVALID", err)
 		}
+		withPort := snap.Clone()
+		withPort.InputEdges[0].SourcePort = "alt"
+		if err := withPort.Validate(); !errors.Is(err, ErrGraphInvalid) {
+			t.Fatalf("tampered non-default sourcePort Validate() = %v, want GRAPH_INVALID", err)
+		}
 	})
+}
+
+func TestMultimodalSnapshotCandidateIndexAndInvariants(t *testing.T) {
+	project := v6MultimodalProject()
+	project.Nodes = append(project.Nodes,
+		Node{
+			ID: "n_topic", Type: valueobject.NodeTypeTopic, Title: "选题", WorkspaceRootID: "n_topic",
+			Rounds: []Round{{N: 1, Kind: valueobject.OutputKindTopics, ArtifactID: "sha256:topics_v1", RunID: "r_topic_1"}},
+		},
+		Node{
+			ID: "n_cand", Type: valueobject.NodeTypeCandidate, Title: "候选", WorkspaceRootID: "n_topic",
+			CandidateSource: &CandidateSource{TopicNodeID: "n_topic", Round: 1, RunID: "r_topic_1", ArtifactID: "sha256:topics_v1", Index: 2},
+		},
+		Node{
+			ID: "n_script_src", Type: valueobject.NodeTypeScript, Title: "脚本",
+			ScriptVersions: []ScriptVersion{{N: 1, ArtifactID: "sha256:script_v1", RunID: "r_script_1"}},
+		},
+	)
+	project.Edges = append(project.Edges,
+		Edge{ID: "e_cand_src", SourceNodeID: "n_topic", SourcePort: valueobject.DefaultEdgePort, TargetNodeID: "n_cand", Kind: EdgeKindCandidateSource, EdgeRole: valueobject.EdgeRoleDefault},
+		Edge{ID: "e_cand_prompt", SourceNodeID: "n_cand", SourcePort: valueobject.DefaultEdgePort, TargetNodeID: "n_video", Kind: EdgeKindConnection, EdgeRole: valueobject.EdgeRolePrompt},
+		Edge{ID: "e_script_prompt", SourceNodeID: "n_script_src", SourcePort: "p_alt", TargetNodeID: "n_video", Kind: EdgeKindConnection, EdgeRole: valueobject.EdgeRolePrompt, SourceVersion: 1},
+	)
+	g, err := NewGraph(&project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Validate(); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+	snap, err := g.SnapshotMultimodalInputs("n_video", []string{"e_cand_prompt", "e_first", "e_script_prompt"})
+	if err != nil {
+		t.Fatalf("SnapshotMultimodalInputs() error = %v", err)
+	}
+	if snap.Bindings[0].CandidateIndex == nil || *snap.Bindings[0].CandidateIndex != 2 {
+		t.Fatalf("candidate binding CandidateIndex = %v, want 2", snap.Bindings[0].CandidateIndex)
+	}
+	if snap.Bindings[1].CandidateIndex != nil || snap.Bindings[2].CandidateIndex != nil {
+		t.Fatalf("non-candidate bindings should have nil CandidateIndex: %+v", snap.Bindings)
+	}
+
+	// Clone deep-copies CandidateIndex pointer.
+	cloned := snap.Clone()
+	*cloned.Bindings[0].CandidateIndex = 99
+	if *snap.Bindings[0].CandidateIndex != 2 {
+		t.Fatalf("Clone shared CandidateIndex pointer: original=%d", *snap.Bindings[0].CandidateIndex)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*MultimodalInputSnapshot)
+	}{
+		{
+			name: "candidate binding missing candidateIndex",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.Bindings[0].CandidateIndex = nil
+			},
+		},
+		{
+			name: "candidate binding mismatched candidateIndex",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.Bindings[0].CandidateIndex = intPtr(1)
+			},
+		},
+		{
+			name: "non-candidate binding with candidateIndex",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.Bindings[1].CandidateIndex = intPtr(0)
+			},
+		},
+		{
+			name: "duplicate slot 4-tuple edge",
+			mutate: func(s *MultimodalInputSnapshot) {
+				dupEdge := s.InputEdges[1]
+				dupEdge.ID = "e_dup_tuple"
+				dupBinding := s.Bindings[1]
+				dupBinding.EdgeID = dupEdge.ID
+				dupBinding.Order = len(s.Bindings)
+				s.InputEdges = append(s.InputEdges, dupEdge)
+				s.Bindings = append(s.Bindings, dupBinding)
+			},
+		},
+		{
+			name: "non-script node with scriptVersions",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.InputNodes[1].ScriptVersions = []ScriptVersion{{N: 1, ArtifactID: "sha256:bad", RunID: "r_1"}}
+			},
+		},
+		{
+			name: "script node with invalid scriptVersions",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.InputNodes[2].ScriptVersions[0].RunID = ""
+			},
+		},
+		{
+			name: "non-multimodal node with assetVersions",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.InputNodes[0].AssetVersions = []AssetVersion{{N: 1, ArtifactID: "sha256:bad", RunID: "r_1"}}
+			},
+		},
+		{
+			name: "multimodal node assetVersion artifact whitespace",
+			mutate: func(s *MultimodalInputSnapshot) {
+				s.InputNodes[1].AssetVersions[0].ArtifactID = " sha256:img_v1"
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tampered := snap.Clone()
+			tc.mutate(&tampered)
+			if err := tampered.Validate(); !errors.Is(err, ErrGraphInvalid) {
+				t.Fatalf("Validate() = %v, want GRAPH_INVALID", err)
+			}
+		})
+	}
+}
+
+func TestV6AgentSnapshotNormalizesDefaultsAndRejectsNonDefaultSourcePort(t *testing.T) {
+	base := func() Project {
+		return Project{
+			Version:  valueobject.MultimodalDAGProjectVersion,
+			ID:       "p_v6_dag",
+			Name:     "v6 Agent",
+			Revision: 1,
+			Nodes: []Node{
+				{ID: "n_prompt_anc", Type: valueobject.NodeTypePrompt, Title: "前置", Params: NodeParams{Instruction: "前置"}},
+				{ID: "n_prompt", Type: valueobject.NodeTypePrompt, Title: "主任务", Params: NodeParams{Instruction: "写脚本"}},
+				{ID: "n_agent", Type: valueobject.NodeTypeAgent, Title: "Agent"},
+				{ID: "n_script", Type: valueobject.NodeTypeScript, Title: "脚本"},
+			},
+			Edges: []Edge{
+				{ID: "e_anc", SourceNodeID: "n_prompt_anc", TargetNodeID: "n_prompt", Kind: EdgeKindConnection},
+				{ID: "e_in", SourceNodeID: "n_prompt", TargetNodeID: "n_agent", Kind: EdgeKindConnection},
+				{ID: "e_out", SourceNodeID: "n_agent", TargetNodeID: "n_script", Kind: EdgeKindConnection},
+			},
+		}
+	}
+
+	t.Run("normalizes omitted slot fields with WithDefaults", func(t *testing.T) {
+		p := base()
+		g, err := NewGraph(&p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := g.SnapshotForRun("n_agent")
+		if err != nil {
+			t.Fatalf("SnapshotForRun() error = %v", err)
+		}
+		for _, edge := range snap.InputEdges {
+			if edge.SourcePort != valueobject.DefaultEdgePort || edge.EdgeRole != valueobject.EdgeRoleDefault {
+				t.Fatalf("InputEdge not normalized: %+v", edge)
+			}
+		}
+		if snap.OutputEdge == nil || snap.OutputEdge.SourcePort != valueobject.DefaultEdgePort || snap.OutputEdge.EdgeRole != valueobject.EdgeRoleDefault {
+			t.Fatalf("OutputEdge not normalized: %+v", snap.OutputEdge)
+		}
+	})
+
+	cases := []struct {
+		name   string
+		mutate func(*Project)
+	}{
+		{
+			name:   "direct input non-default sourcePort",
+			mutate: func(p *Project) { p.Edges[1].SourcePort = "alt" },
+		},
+		{
+			name:   "ancestor input non-default sourcePort",
+			mutate: func(p *Project) { p.Edges[0].SourcePort = "alt" },
+		},
+		{
+			name:   "output edge non-default sourcePort",
+			mutate: func(p *Project) { p.Edges[2].SourcePort = "alt" },
+		},
+		{
+			name:   "output edge non-default edgeRole",
+			mutate: func(p *Project) { p.Edges[2].EdgeRole = valueobject.EdgeRolePrompt },
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := base()
+			tc.mutate(&p)
+			g, err := NewGraph(&p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.SnapshotForRun("n_agent"); !errors.Is(err, ErrRunGraphUnsupported) {
+				t.Fatalf("SnapshotForRun() error = %v, want RUN_GRAPH_UNSUPPORTED", err)
+			}
+		})
+	}
 }

@@ -1135,3 +1135,129 @@ func TestV6ConnectSlotReconnectSlotAndSetEdgeSourceVersion(t *testing.T) {
 		t.Fatalf("reconnected default edge = %+v", got)
 	}
 }
+
+func TestSetEdgeSourceVersionRejectsLockedIndirectDescendant(t *testing.T) {
+	project := asProjectV6(baseProject())
+	project.Nodes = append(project.Nodes,
+		entity.Node{
+			ID: "n_img", Type: valueobject.NodeTypeImage, Title: "参考图", Size: entity.DefaultNodeSize(valueobject.NodeTypeImage),
+			AssetVersions: []entity.AssetVersion{
+				{N: 1, ArtifactID: "sha256:img_v1", RunID: "r_1"},
+				{N: 2, ArtifactID: "sha256:img_v2", RunID: "r_2"},
+			},
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_video", Type: valueobject.NodeTypeVideoGen, Title: "镜头", Size: entity.DefaultNodeSize(valueobject.NodeTypeVideoGen),
+			AssetVersions: []entity.AssetVersion{
+				{N: 1, ArtifactID: "sha256:vid_v1", TaskID: "t_1"},
+			},
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_compose", Type: valueobject.NodeTypeVideoCompose, Title: "合成", Size: entity.DefaultNodeSize(valueobject.NodeTypeVideoCompose),
+			Rounds: []entity.Round{},
+		},
+	)
+	project.Edges = append(project.Edges,
+		entity.Edge{
+			ID: "e_img_video", SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+			TargetNodeID: "n_video", Kind: entity.EdgeKindConnection, EdgeRole: valueobject.EdgeRoleFirstFrame, SourceVersion: 2,
+		},
+		entity.Edge{
+			ID: "e_video_compose", SourceNodeID: "n_video", SourcePort: valueobject.DefaultEdgePort,
+			TargetNodeID: "n_compose", Kind: entity.EdgeKindConnection, EdgeRole: valueobject.EdgeRoleTimelineClip, SourceVersion: 1,
+		},
+	)
+	h := newHarness(t, project)
+	// Lock only the indirect downstream node n_compose.
+	h.service.locks = map[string]runLock{"r_compose": {Members: map[string]struct{}{"n_compose": {}}}}
+	before := h.session.project.Clone()
+	if _, err := h.service.SetEdgeSourceVersion(context.Background(), "e_img_video", 1, project.ID); !errors.Is(err, ErrRunningChainLocked) {
+		t.Fatalf("SetEdgeSourceVersion error = %v, want RUNNING_CHAIN_LOCKED", err)
+	}
+	if h.session.saveCount != 0 || !reflect.DeepEqual(h.session.project.Clone(), before) {
+		t.Fatal("SetEdgeSourceVersion modified project despite locked indirect descendant")
+	}
+}
+
+func TestV6DefaultSlotCompatibilityOnConnectReconnectAndAddNode(t *testing.T) {
+	project := asProjectV6(baseProject())
+	project.Nodes = append(project.Nodes,
+		entity.Node{
+			ID: "n_img", Type: valueobject.NodeTypeImage, Title: "参考图", Size: entity.DefaultNodeSize(valueobject.NodeTypeImage),
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_sb_parent", Type: valueobject.NodeTypeStoryboard, Title: "父分镜", Size: entity.DefaultNodeSize(valueobject.NodeTypeStoryboard),
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_sb_child", Type: valueobject.NodeTypeStoryboard, Title: "子分镜", Size: entity.DefaultNodeSize(valueobject.NodeTypeStoryboard),
+			Rounds: []entity.Round{},
+		},
+		entity.Node{
+			ID: "n_video", Type: valueobject.NodeTypeVideoGen, Title: "镜头", Size: entity.DefaultNodeSize(valueobject.NodeTypeVideoGen),
+			Rounds: []entity.Round{},
+		},
+	)
+	h := newHarness(t, project)
+
+	// Storyboard -> Storyboard on default slot succeeds.
+	updated, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_sb_parent", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_sb_child", EdgeRole: valueobject.EdgeRoleDefault,
+	})
+	if err != nil {
+		t.Fatalf("storyboard -> storyboard ConnectSlot error = %v", err)
+	}
+	_ = updated
+
+	// Image -> VideoGen on default slot is rejected by ConnectSlot.
+	if _, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_video", EdgeRole: valueobject.EdgeRoleDefault,
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("image -> video_gen:default ConnectSlot error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+
+	// Topic -> Storyboard on default slot is rejected by ConnectSlot and AddNode.
+	if _, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_topic", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_sb_child", EdgeRole: valueobject.EdgeRoleDefault,
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("topic -> storyboard:default ConnectSlot error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+	if _, err := h.service.AddNode(context.Background(), AddNodeInput{
+		ProjectID: project.ID, Type: valueobject.NodeTypeStoryboard, Parent: "n_topic",
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("AddNode storyboard under topic error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+	if _, err := h.service.AddNode(context.Background(), AddNodeInput{
+		ProjectID: project.ID, Type: valueobject.NodeTypeVideoGen, Parent: "n_img",
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("AddNode video_gen under image error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+
+	// AddNode storyboard under storyboard succeeds.
+	if _, err := h.service.AddNode(context.Background(), AddNodeInput{
+		ProjectID: project.ID, Type: valueobject.NodeTypeStoryboard, Parent: "n_sb_parent",
+	}); err != nil {
+		t.Fatalf("AddNode storyboard under storyboard error = %v", err)
+	}
+
+	// ReconnectTargetSlot rejects image -> video_gen on default role.
+	imgToSb, err := h.service.ConnectSlot(context.Background(), ConnectInput{
+		ProjectID: project.ID, SourceNodeID: "n_img", SourcePort: valueobject.DefaultEdgePort,
+		TargetNodeID: "n_sb_child", EdgeRole: valueobject.EdgeRoleDefault,
+	})
+	if err != nil {
+		t.Fatalf("ConnectSlot(img -> storyboard) error = %v", err)
+	}
+	imgEdge := imgToSb.Edges[len(imgToSb.Edges)-1]
+	if _, err := h.service.ReconnectTargetSlot(context.Background(), ReconnectTargetInput{
+		ProjectID: project.ID, ExpectedEdge: imgEdge, TargetNodeID: "n_video", EdgeRole: valueobject.EdgeRoleDefault,
+	}); !errors.Is(err, ErrNodeConnectionInvalid) {
+		t.Fatalf("ReconnectTargetSlot(img -> video_gen:default) error = %v, want NODE_CONNECTION_INVALID", err)
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 	"audio-ui/internal/domain/entity"
 	"audio-ui/internal/domain/valueobject"
+	"audio-ui/internal/infra/paths"
 )
 
 func sampleMediaMeta() entity.MediaArtifactMeta {
@@ -134,5 +135,83 @@ func TestMediaArtifactStoreRejectsInvalidSizeLimitTamperingAndCancel(t *testing.
 	}
 	if _, err := limited.Put(context.Background(), strings.NewReader("hello-media"), sampleMediaMeta()); !errors.Is(err, ErrArtifactCorrupt) {
 		t.Fatalf("Put over tampered error = %v, want ARTIFACT_CORRUPT", err)
+	}
+}
+
+func TestMediaArtifactStoreMediaKindConflictAndExistsSymmetry(t *testing.T) {
+	dir := t.TempDir()
+	mediaStore := NewMediaArtifactStore(dir)
+	jsonStore := NewArtifactStore(dir)
+
+	payload := []byte("same-binary-bytes")
+	videoMeta := sampleMediaMeta()
+	first, err := mediaStore.Put(context.Background(), bytes.NewReader(payload), videoMeta)
+	if err != nil {
+		t.Fatalf("Put(video) error = %v", err)
+	}
+
+	// Same hash with a different MediaKind must be rejected with ErrArtifactInvalid.
+	imageMeta := entity.MediaArtifactMeta{
+		MediaKind: valueobject.MediaKindImage,
+		Extension: "png",
+		NodeID:    "n_img",
+		CreatedAt: "2026-11-29T10:05:00Z",
+	}
+	if _, err := mediaStore.Put(context.Background(), bytes.NewReader(payload), imageMeta); !errors.Is(err, ErrArtifactInvalid) {
+		t.Fatalf("Put(conflicting mediaKind) error = %v, want ARTIFACT_INVALID", err)
+	}
+
+	// Symmetry: ArtifactStore.Exists returns false for a media_blob artifact.
+	jsonExistsMedia, err := jsonStore.Exists(context.Background(), first.ID)
+	if err != nil || jsonExistsMedia {
+		t.Fatalf("ArtifactStore.Exists(media) = (%v, %v), want (false, nil)", jsonExistsMedia, err)
+	}
+
+	// Symmetry: MediaArtifactStore.Exists returns false for a structured JSON artifact.
+	jsonArt, err := jsonStore.Put(context.Background(), []byte(`{"ok":true}`), sampleArtifactMeta())
+	if err != nil {
+		t.Fatalf("ArtifactStore.Put() error = %v", err)
+	}
+	mediaExistsJSON, err := mediaStore.Exists(context.Background(), jsonArt.ID)
+	if err != nil || mediaExistsJSON {
+		t.Fatalf("MediaArtifactStore.Exists(json) = (%v, %v), want (false, nil)", mediaExistsJSON, err)
+	}
+	// Stat on a structured JSON artifact still reports ErrArtifactCorrupt.
+	if _, err := mediaStore.Stat(context.Background(), jsonArt.ID); !errors.Is(err, ErrArtifactCorrupt) {
+		t.Fatalf("MediaArtifactStore.Stat(json) error = %v, want ARTIFACT_CORRUPT", err)
+	}
+}
+
+func TestMediaArtifactStoreProviderCachesPerProject(t *testing.T) {
+	layout := testLayout(t.TempDir())
+	for _, id := range []string{"p_one", "p_two"} {
+		projectPaths, err := paths.ResolveProject(layout, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(projectPaths.Dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	provider := NewMediaArtifactStoreProvider(layout)
+	s1a, err := provider.ForProject(context.Background(), "p_one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1b, err := provider.ForProject(context.Background(), "p_one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s1a != s1b {
+		t.Fatal("expected ForProject to reuse cached *MediaArtifactStore instance for same project")
+	}
+
+	s2, err := provider.ForProject(context.Background(), "p_two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s1a == s2 {
+		t.Fatal("expected distinct *MediaArtifactStore instances for different projects")
 	}
 }

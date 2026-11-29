@@ -262,8 +262,8 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 		return fmt.Errorf("%w: snapshot workspace root does not match target", ErrWorkspaceRootMismatch)
 	}
 	for _, edge := range s.InputEdges {
-		if edge.Kind == EdgeKindConnection && edge.NormalizedRole() != valueobject.EdgeRoleDefault {
-			return fmt.Errorf("%w: non-default edgeRole %q is not supported in Agent DAG snapshot", ErrGraphInvalid, edge.NormalizedRole())
+		if edge.Kind == EdgeKindConnection && (edge.NormalizedSourcePort() != valueobject.DefaultEdgePort || edge.NormalizedRole() != valueobject.EdgeRoleDefault) {
+			return fmt.Errorf("%w: non-default slot (%s/%q) is not supported in Agent DAG snapshot", ErrGraphInvalid, edge.NormalizedSourcePort(), edge.NormalizedRole())
 		}
 		sourcePosition, sourceExists := positions[edge.SourceNodeID]
 		targetPosition, targetExists := positions[edge.TargetNodeID]
@@ -292,7 +292,7 @@ func (s RunExecutionSnapshot) validateDAGInputs() error {
 		}
 		edge, ok := graph.Edge(input.EdgeID)
 		if !ok || edge.Kind != EdgeKindConnection || edge.SourceNodeID != input.SourceNodeID || edge.TargetNodeID != s.NodeID ||
-			edge.NormalizedRole() != valueobject.EdgeRoleDefault {
+			edge.NormalizedSourcePort() != valueobject.DefaultEdgePort || edge.NormalizedRole() != valueobject.EdgeRoleDefault {
 			return fmt.Errorf("%w: selected input edge is missing", ErrGraphInvalid)
 		}
 		if _, exists := selectedEdges[input.EdgeID]; exists {

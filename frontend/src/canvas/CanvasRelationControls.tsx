@@ -1,6 +1,15 @@
 import type { RefObject } from 'react'
 import type { Edge as ProjectEdge, Node } from '../../bindings/audio-ui/internal/domain/entity'
+import { isMultimodalNodeType } from './flowModel'
 import type { DisconnectIntent, RelationPopoverState } from './useCanvasRelations'
+
+function edgeSlotSummary(edge?: Pick<ProjectEdge, 'sourcePort' | 'edgeRole'>): string | null {
+  if (!edge) return null
+  const sourcePort = edge.sourcePort || 'default'
+  const edgeRole = edge.edgeRole || 'default'
+  if (sourcePort === 'default' && edgeRole === 'default') return null
+  return `端口 ${sourcePort} · 槽位 ${edgeRole}`
+}
 
 type RelationPopoverProps = {
   projectId: string
@@ -34,6 +43,10 @@ export function CanvasEdgeRelationPopover({
   onRequestConnectionEdit,
 }: RelationPopoverProps) {
   if (!relationPopover || !relationEdge || !relationSource || !relationTarget) return null
+  const slotSummary = edgeSlotSummary(relationEdge)
+  const fixedMultimodalVersion = isMultimodalNodeType(relationSource.type) && (relationEdge.sourceVersion ?? 0) > 0
+    ? relationEdge.sourceVersion
+    : 0
   return (
     <section
       ref={relationPopoverRef}
@@ -57,6 +70,8 @@ export function CanvasEdgeRelationPopover({
         <p>候选生成来源 · 不可断开或改接。</p>
       ) : (
         <>
+          {slotSummary ? <p>{slotSummary}</p> : null}
+          {fixedMultimodalVersion > 0 ? <p>已固定版本 v{fixedMultimodalVersion}</p> : null}
           {relationSource.type === 'script' ? (
             <label>
               固定版本
@@ -95,6 +110,7 @@ export function CanvasEdgeRelationPopover({
 type DisconnectConfirmationProps = {
   projectId: string
   confirmIntent: DisconnectIntent | null
+  confirmEdge?: ProjectEdge
   sourceTitle: string
   targetTitle: string
   connectSubmitting: boolean
@@ -107,6 +123,7 @@ type DisconnectConfirmationProps = {
 export function CanvasDisconnectConfirmation({
   projectId,
   confirmIntent,
+  confirmEdge,
   sourceTitle,
   targetTitle,
   connectSubmitting,
@@ -116,6 +133,7 @@ export function CanvasDisconnectConfirmation({
   onSubmit,
 }: DisconnectConfirmationProps) {
   if (!confirmIntent) return null
+  const slotSummary = edgeSlotSummary(confirmEdge)
   return (
     <div className="canvas-confirm-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget && !connectSubmitting) onDismiss()
@@ -144,6 +162,7 @@ export function CanvasDisconnectConfirmation({
       }}>
         <h2 id="connection-edit-title">确认断开连接</h2>
         <p>断开 <strong>{sourceTitle}</strong> → <strong>{targetTitle}</strong>。</p>
+        {slotSummary ? <p>{slotSummary}</p> : null}
         <ul>
           <li>断开不移动或删除工作区文件；工作区与当前路径不匹配时不能运行。</li>
         </ul>

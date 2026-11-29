@@ -1,6 +1,7 @@
 package ffmpeg
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -61,7 +62,10 @@ func (l *Locator) locateBundled() (Toolchain, bool, error) {
 	if err != nil {
 		return Toolchain{}, false, fmt.Errorf("%w: invalid tools directory: %v", port.ErrFFmpegUnavailable, err)
 	}
-	if err := rejectReparseAncestors(dirAbs); err != nil {
+	// Stop ancestor reparse checks at <appRoot> so a portable build placed under
+	// a Windows mounted volume is not rejected by its mount point ancestor.
+	appRoot := filepath.Dir(filepath.Dir(dirAbs))
+	if err := rejectReparseAncestors(dirAbs, appRoot); err != nil {
 		return Toolchain{}, false, fmt.Errorf("%w: %v", port.ErrFFmpegUnavailable, err)
 	}
 	info, err := os.Lstat(dirAbs)
@@ -75,6 +79,30 @@ func (l *Locator) locateBundled() (Toolchain, bool, error) {
 		return Toolchain{}, false, fmt.Errorf("%w: %s is not a directory", port.ErrFFmpegUnavailable, dirAbs)
 	}
 
+	tc, handled, err := locateBundledDir(dirAbs, appRoot)
+	if err != nil || handled {
+		return tc, handled, err
+	}
+
+	// Support standard release archives extracted as <appRoot>/tools/ffmpeg/bin/*.exe.
+	binDir := filepath.Join(dirAbs, "bin")
+	if err := rejectReparseAncestors(binDir, appRoot); err != nil {
+		return Toolchain{}, false, fmt.Errorf("%w: %v", port.ErrFFmpegUnavailable, err)
+	}
+	binInfo, err := os.Lstat(binDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return Toolchain{}, false, nil
+		}
+		return Toolchain{}, false, fmt.Errorf("%w: inspect %s: %v", port.ErrFFmpegUnavailable, binDir, err)
+	}
+	if !binInfo.IsDir() {
+		return Toolchain{}, false, nil
+	}
+	return locateBundledDir(binDir, appRoot)
+}
+
+func locateBundledDir(dirAbs, appRoot string) (Toolchain, bool, error) {
 	entries, err := os.ReadDir(dirAbs)
 	if err != nil {
 		return Toolchain{}, false, fmt.Errorf("%w: read %s: %v", port.ErrFFmpegUnavailable, dirAbs, err)
@@ -85,8 +113,8 @@ func (l *Locator) locateBundled() (Toolchain, bool, error) {
 
 	ffmpegPath := filepath.Join(dirAbs, binaryName("ffmpeg"))
 	ffprobePath := filepath.Join(dirAbs, binaryName("ffprobe"))
-	ffmpegErr := validateBinaryFile(ffmpegPath)
-	ffprobeErr := validateBinaryFile(ffprobePath)
+	ffmpegErr := validateBinaryFile(ffmpegPath, appRoot)
+	ffprobeErr := validateBinaryFile(ffprobePath, appRoot)
 	if ffmpegErr == nil && ffprobeErr == nil {
 		return Toolchain{
 			Source:      "bundled",
@@ -96,6 +124,9 @@ func (l *Locator) locateBundled() (Toolchain, bool, error) {
 	}
 
 	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
 		lower := strings.ToLower(entry.Name())
 		if strings.HasPrefix(lower, "ffmpeg") || strings.HasPrefix(lower, "ffprobe") {
 			return Toolchain{}, false, fmt.Errorf(
@@ -108,34 +139,66 @@ func (l *Locator) locateBundled() (Toolchain, bool, error) {
 }
 
 func (l *Locator) locateFromPATH() (Toolchain, error) {
-	ffmpegRaw, err := l.lookPath("ffmpeg")
+	ffmpegPath, err := l.resolvePATHBinary("ffmpeg")
 	if err != nil {
-		return Toolchain{}, fmt.Errorf("%w: ffmpeg not found in tools/ffmpeg or PATH", port.ErrFFmpegUnavailable)
-	}
-	ffprobeRaw, err := l.lookPath("ffprobe")
-	if err != nil {
-		return Toolchain{}, fmt.Errorf("%w: ffprobe not found in tools/ffmpeg or PATH", port.ErrFFmpegUnavailable)
-	}
-
-	ffmpegAbs, err := filepath.Abs(ffmpegRaw)
-	if err != nil {
-		return Toolchain{}, fmt.Errorf("%w: invalid ffmpeg path: %v", port.ErrFFmpegUnavailable, err)
-	}
-	ffprobeAbs, err := filepath.Abs(ffprobeRaw)
-	if err != nil {
-		return Toolchain{}, fmt.Errorf("%w: invalid ffprobe path: %v", port.ErrFFmpegUnavailable, err)
-	}
-	if err := validateBinaryFile(ffmpegAbs); err != nil {
 		return Toolchain{}, fmt.Errorf("%w: ffmpeg: %v", port.ErrFFmpegUnavailable, err)
 	}
-	if err := validateBinaryFile(ffprobeAbs); err != nil {
+	ffprobePath, err := l.resolvePATHBinary("ffprobe")
+	if err != nil {
 		return Toolchain{}, fmt.Errorf("%w: ffprobe: %v", port.ErrFFmpegUnavailable, err)
 	}
 	return Toolchain{
 		Source:      "path",
-		FFmpegPath:  ffmpegAbs,
-		FFprobePath: ffprobeAbs,
+		FFmpegPath:  ffmpegPath,
+		FFprobePath: ffprobePath,
 	}, nil
+}
+
+func (l *Locator) resolvePATHBinary(name string) (string, error) {
+	raw, err := l.lookPath(name)
+	if err != nil {
+		if errors.Is(err, exec.ErrDot) {
+			for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+				dir := strings.TrimSpace(entry)
+				if dir == "" || dir == "." || !filepath.IsAbs(dir) {
+					continue
+				}
+				candidate := filepath.Join(dir, binaryName(name))
+				if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+					raw = candidate
+					err = nil
+					break
+				}
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid path %q: %w", raw, err)
+	}
+	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(abs), ".exe") {
+		return "", fmt.Errorf("expected native .exe executable, got %s", abs)
+	}
+	// Package managers such as winget, scoop, and Homebrew expose binaries via symlinks/junctions.
+	resolved := abs
+	if eval, evalErr := filepath.EvalSymlinks(abs); evalErr == nil {
+		resolved = eval
+	}
+	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(resolved), ".exe") {
+		return "", fmt.Errorf("expected native .exe executable target, got %s", resolved)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular file", resolved)
+	}
+	return resolved, nil
 }
 
 func binaryName(base string) string {
@@ -145,11 +208,11 @@ func binaryName(base string) string {
 	return base
 }
 
-func validateBinaryFile(path string) error {
+func validateBinaryFile(path string, stopAt ...string) error {
 	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(path), ".exe") {
 		return fmt.Errorf("expected native .exe executable, got %s", path)
 	}
-	if err := rejectReparseAncestors(path); err != nil {
+	if err := rejectReparseAncestors(path, stopAt...); err != nil {
 		return err
 	}
 	info, err := os.Lstat(path)
@@ -162,9 +225,16 @@ func validateBinaryFile(path string) error {
 	return nil
 }
 
-func rejectReparseAncestors(target string) error {
+func rejectReparseAncestors(target string, stopAt ...string) error {
+	var stop string
+	if len(stopAt) > 0 && strings.TrimSpace(stopAt[0]) != "" {
+		stop = filepath.Clean(stopAt[0])
+	}
 	current := filepath.Clean(target)
 	for {
+		if stop != "" && current == stop {
+			return nil
+		}
 		if _, err := os.Lstat(current); err == nil {
 			reparse, repErr := paths.IsReparsePoint(current)
 			if repErr != nil {

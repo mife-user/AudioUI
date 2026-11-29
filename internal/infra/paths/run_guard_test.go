@@ -173,6 +173,23 @@ func TestRunGuardRejectsToolsAndSecrets(t *testing.T) {
 		"steps/n_current/tools/ffmpeg.exe",
 		"steps/n_current/secrets.dpapi",
 		"steps/n_current/secrets",
+		"tools.",
+		"tools./ffmpeg.exe",
+		"secrets.dpapi.",
+		"secrets::$DATA",
+		"secrets.dpapi::$DATA",
+		"steps/n_current/tools.",
+		"steps/n_current/secrets.dpapi.",
+		"steps/n_current/secrets::$DATA",
+		"steps/n_current/secrets.dpapi::$DATA",
+		"'secrets.dpapi'",
+		`"secrets.dpapi"`,
+		filepath.Join(appRoot, "data", "secrets.dpapi."),
+		filepath.Join(appRoot, "data", "secrets.dpapi::$DATA"),
+		filepath.Join(stepDir, "note.md."),
+		filepath.Join(stepDir, "note.md::$DATA"),
+		filepath.Join(runtimeDir, "font.txt."),
+		filepath.Join(runtimeDir, "font.txt::$DATA"),
 	}
 	for _, g := range []*RunGuard{guard, rootsGuard} {
 		for _, input := range deniedInputs {

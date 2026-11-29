@@ -11,15 +11,16 @@ import (
 // multimodal node, including its slot role, order, source version, and
 // resolved immutable artifact or prompt instruction.
 type MultimodalSlotBinding struct {
-	EdgeID        string               `json:"edgeId"`
-	SourceNodeID  string               `json:"sourceNodeId"`
-	SourcePort    string               `json:"sourcePort"`
-	SourceType    valueobject.NodeType `json:"sourceType"`
-	EdgeRole      valueobject.EdgeRole `json:"edgeRole"`
-	Order         int                  `json:"order"`
-	SourceVersion int                  `json:"sourceVersion,omitempty"`
-	ArtifactID    string               `json:"artifactId,omitempty"`
-	Instruction   string               `json:"instruction,omitempty"`
+	EdgeID         string               `json:"edgeId"`
+	SourceNodeID   string               `json:"sourceNodeId"`
+	SourcePort     string               `json:"sourcePort"`
+	SourceType     valueobject.NodeType `json:"sourceType"`
+	EdgeRole       valueobject.EdgeRole `json:"edgeRole"`
+	Order          int                  `json:"order"`
+	SourceVersion  int                  `json:"sourceVersion,omitempty"`
+	CandidateIndex *int                 `json:"candidateIndex,omitempty"`
+	ArtifactID     string               `json:"artifactId,omitempty"`
+	Instruction    string               `json:"instruction,omitempty"`
 }
 
 // MultimodalInputSnapshot freezes the direct upstream nodes, edges, and
@@ -42,6 +43,12 @@ func (s MultimodalInputSnapshot) Clone() MultimodalInputSnapshot {
 	clone.InputNodes = cloneNodes(s.InputNodes)
 	clone.InputEdges = append([]Edge(nil), s.InputEdges...)
 	clone.Bindings = append([]MultimodalSlotBinding(nil), s.Bindings...)
+	for i, binding := range clone.Bindings {
+		if binding.CandidateIndex != nil {
+			index := *binding.CandidateIndex
+			clone.Bindings[i].CandidateIndex = &index
+		}
+	}
 	return clone
 }
 
@@ -83,6 +90,7 @@ func MultimodalRoleAcceptsSource(targetType valueobject.NodeType, role valueobje
 			return sourceType == valueobject.NodeTypeCandidate ||
 				sourceType == valueobject.NodeTypePrompt ||
 				sourceType == valueobject.NodeTypeScript ||
+				sourceType == valueobject.NodeTypeStoryboard ||
 				sourceType == valueobject.NodeTypeImage ||
 				sourceType == valueobject.NodeTypeImageGen ||
 				sourceType == valueobject.NodeTypeAudio ||
@@ -195,9 +203,12 @@ func (g *Graph) SnapshotMultimodalInputs(nodeID string, selectedEdgeIDs []string
 			}
 			binding.Instruction = source.Params.Instruction
 		case source.Type == valueobject.NodeTypeCandidate:
-			if source.CandidateSource == nil || strings.TrimSpace(source.CandidateSource.ArtifactID) == "" {
-				return MultimodalInputSnapshot{}, fmt.Errorf("%w: candidate %s has no artifact", ErrGraphInvalid, source.ID)
+			if source.CandidateSource == nil || source.CandidateSource.Index < 0 ||
+				strings.TrimSpace(source.CandidateSource.ArtifactID) == "" {
+				return MultimodalInputSnapshot{}, fmt.Errorf("%w: candidate %s has invalid source", ErrGraphInvalid, source.ID)
 			}
+			idx := source.CandidateSource.Index
+			binding.CandidateIndex = &idx
 			binding.ArtifactID = source.CandidateSource.ArtifactID
 		default:
 			if count, versioned := source.OutputVersionCount(); versioned {
@@ -275,6 +286,9 @@ func (s MultimodalInputSnapshot) Validate() error {
 		if i < len(s.InputNodes)-1 && node.Type == valueobject.NodeTypeTopic {
 			return fmt.Errorf("%w: Topic inputs must use a generated Candidate", ErrRunGraphUnsupported)
 		}
+		if err := validateNodeOutputVersions(node); err != nil {
+			return err
+		}
 		if _, duplicate := nodeByID[node.ID]; duplicate {
 			return fmt.Errorf("%w: duplicate multimodal snapshot node %s", ErrGraphInvalid, node.ID)
 		}
@@ -284,6 +298,11 @@ func (s MultimodalInputSnapshot) Validate() error {
 		nodeByID[node.ID] = node
 	}
 
+	type slotEndpoints struct {
+		source, port, target string
+		role                 valueobject.EdgeRole
+	}
+	seenSlots := make(map[slotEndpoints]bool, len(s.InputEdges))
 	edgeByID := make(map[string]Edge, len(s.InputEdges))
 	referencedSources := make(map[string]struct{}, len(s.InputEdges))
 	for _, edge := range s.InputEdges {
@@ -299,12 +318,19 @@ func (s MultimodalInputSnapshot) Validate() error {
 		if _, ok := nodeByID[edge.SourceNodeID]; !ok {
 			return fmt.Errorf("%w: multimodal snapshot edge %s source missing", ErrGraphInvalid, edge.ID)
 		}
-		if err := valueobject.ValidateEdgePort(edge.NormalizedSourcePort()); err != nil {
+		sourcePort := edge.NormalizedSourcePort()
+		if err := valueobject.ValidateEdgePort(sourcePort); err != nil {
 			return fmt.Errorf("%w: multimodal snapshot edge %s port: %v", ErrGraphInvalid, edge.ID, err)
 		}
-		if !edge.NormalizedRole().Valid() {
+		role := edge.NormalizedRole()
+		if !role.Valid() {
 			return fmt.Errorf("%w: multimodal snapshot edge %s role %q", ErrGraphInvalid, edge.ID, edge.EdgeRole)
 		}
+		slotKey := slotEndpoints{source: edge.SourceNodeID, port: sourcePort, target: edge.TargetNodeID, role: role}
+		if seenSlots[slotKey] {
+			return fmt.Errorf("%w: duplicate multimodal snapshot slot edge %s:%s -> %s (%s)", ErrGraphInvalid, slotKey.source, slotKey.port, slotKey.target, slotKey.role)
+		}
+		seenSlots[slotKey] = true
 		edgeByID[edge.ID] = edge
 		referencedSources[edge.SourceNodeID] = struct{}{}
 	}
@@ -365,11 +391,13 @@ func (s MultimodalInputSnapshot) Validate() error {
 		switch {
 		case source.Type == valueobject.NodeTypePrompt:
 			if strings.TrimSpace(source.Params.Instruction) == "" || binding.Instruction != source.Params.Instruction ||
-				binding.SourceVersion != 0 || binding.ArtifactID != "" {
+				binding.SourceVersion != 0 || binding.ArtifactID != "" || binding.CandidateIndex != nil {
 				return fmt.Errorf("%w: prompt binding %s mismatch", ErrGraphInvalid, binding.EdgeID)
 			}
 		case source.Type == valueobject.NodeTypeCandidate:
-			if source.CandidateSource == nil || strings.TrimSpace(source.CandidateSource.ArtifactID) == "" ||
+			if source.CandidateSource == nil || source.CandidateSource.Index < 0 ||
+				strings.TrimSpace(source.CandidateSource.ArtifactID) == "" ||
+				binding.CandidateIndex == nil || *binding.CandidateIndex != source.CandidateSource.Index ||
 				strings.TrimSpace(binding.ArtifactID) == "" ||
 				binding.ArtifactID != source.CandidateSource.ArtifactID ||
 				binding.SourceVersion != 0 || binding.Instruction != "" {
@@ -381,7 +409,7 @@ func (s MultimodalInputSnapshot) Validate() error {
 			}
 			artifactID, ok := source.OutputVersionArtifactID(binding.SourceVersion)
 			if !ok || strings.TrimSpace(artifactID) == "" || strings.TrimSpace(binding.ArtifactID) == "" ||
-				binding.ArtifactID != artifactID || binding.Instruction != "" {
+				binding.ArtifactID != artifactID || binding.Instruction != "" || binding.CandidateIndex != nil {
 				return fmt.Errorf("%w: versioned binding %s mismatch", ErrGraphInvalid, binding.EdgeID)
 			}
 		}

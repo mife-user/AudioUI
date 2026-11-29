@@ -210,6 +210,9 @@ func (g *RunGuard) ResolveRead(input string) (string, error) {
 	if err := g.rejectProtectedInput(input); err != nil {
 		return "", err
 	}
+	if err := validateRawInputSegments(input); err != nil {
+		return "", err
+	}
 	resolved, err := g.tree.Resolve(input)
 	if err == nil {
 		if err := g.rejectProtectedTarget(resolved); err != nil {
@@ -347,19 +350,20 @@ func (g *RunGuard) rejectProtectedInput(input string) error {
 	if trimmed == "" {
 		return nil
 	}
-	if !filepath.IsAbs(trimmed) && filepath.VolumeName(trimmed) == "" {
-		if part, protected := firstToolsOrSecretsSegment(trimmed); protected {
+	unquoted := strings.Trim(trimmed, `"'`)
+	if !filepath.IsAbs(unquoted) && filepath.VolumeName(unquoted) == "" {
+		if part, protected := firstToolsOrSecretsSegment(unquoted); protected {
 			return fmt.Errorf("%w: protected path segment %s", ErrPathDenied, part)
 		}
 	}
-	if isSecretBaseName(filepath.Base(trimmed)) {
+	if isSecretBaseName(filepath.Base(unquoted)) || isSecretBaseName(filepath.Base(trimmed)) {
 		return fmt.Errorf("%w: protected credential file", ErrPathDenied)
 	}
 	return nil
 }
 
 func firstToolsOrSecretsSegment(rel string) (string, bool) {
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+	for _, part := range splitPathSegments(rel) {
 		if part == "" || part == "." {
 			continue
 		}
@@ -394,11 +398,11 @@ func (g *RunGuard) rejectProtectedTarget(abs string) error {
 }
 
 func isToolsOrSecretsName(name string) bool {
-	lower := strings.ToLower(strings.TrimSpace(name))
+	lower := normalizePathSegment(name)
 	return lower == "tools" || isSecretBaseName(lower)
 }
 
 func isSecretBaseName(name string) bool {
-	lower := strings.ToLower(strings.TrimSpace(name))
+	lower := normalizePathSegment(name)
 	return lower == "secrets" || strings.HasPrefix(lower, "secrets.")
 }

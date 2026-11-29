@@ -4,7 +4,7 @@
 
 > **U21～U24 状态**：U21 底部链路收纳、U22 工程作用域目标端原子重连、U23 箭头拖拽与关系浮层均已通过用户验收。U24 已移除旧来源替换 API/实现及顶部连接入口和自动输入关系栏；Go/前端全量测试、类型检查、lint、令牌检查及离线 Wails 构建通过，用户于 2026-11-15 确认 AC-U-63～65 页面验收通过。当前普通新增边只新增输入，已有边只通过目标端重连改接；断开及 Script 固定版本由线身浮层提供，不迁移工作区。
 
-## RM-020 混合视频生成与一键成片目标架构（草案，未实现）
+## RM-020 混合视频生成与一键成片目标架构（草案，V1-1/V1-2 底座已实现待验收）
 
 > **状态**：草案（用户已确认 5 项核心架构方向及 `V1-1` v6 持久化字段契约；`V1-1` 工程格式 v6 多模态图领域/持久化/Workflow 槽位命令与快照校验已完成代码实现与离线自检，**待用户验收**，见 [V1-1 自检证据](dev/evidence/v1-1-multimodal-graph-v6.md)；按用户指令推进的 `V1-2` 流式 `MediaArtifactStore`、`infra/ffmpeg` 探测/抽帧封装、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展已完成代码与离线自检，**待用户验收**，见 [V1-2 自检证据](dev/evidence/v1-2-media-cas-ffmpeg.md)）。除 `V1-1`、`V1-2` 底座外，以下 `V1-3～V4` 异步生成节点/渲染/合成模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
@@ -289,7 +289,7 @@ M2 收口后 `sessions.json` 不再写入；M2 开发期保留 M1 Wails binding 
 
 - 原子写入：临时文件 + `Sync` + 重命名；新建工程与迁移先在 `data/projects/` 下的隐藏 staging 目录（`.creating-*` / `.m1-migration-*`）写完整目录，再整体重命名到 `projects/<id>`。
 - 工程级锁：单实例锁；所有写命令按 `workflow.mu → ProjectSession` 操作锁排序。`ProjectSession.WithExclusive` 与 `New/Open` 共用操作锁，pending 多文件事务期间工程不能切换。
-- Schema 版本：`project.json`、`pending.json`、`pending.txn.json`、`runs.json` 带 `version`；U16 将 `project.json` 升为 v5，Script 来源边持久化 `scriptVersion`（0 表示未绑定），Candidate 来源包含运行 ID 以区分相同 artifact 的不同批次。v1～v4 开发工程不迁移。`config.json` 无版本，缺省预算在读取时归一为 1,000,000。
+- Schema 版本：`project.json`、`pending.json`、`pending.txn.json`、`runs.json` 带 `version`；历史上 U16 将 `project.json` 升为 v5，Script 来源边持久化 `scriptVersion`（0 表示未绑定），Candidate 来源包含运行 ID 以区分相同 artifact 的不同批次（当时 v1～v4 开发工程不迁移）。当前 `V1-1` 已将 `project.json` 升为 **v6**：边统一采用 `sourcePort + edgeRole + sourceVersion`（移除 `scriptVersion`），多模态节点采用 `assetVersions`，拒载 `v1～v5` 开发工程（返回 `UNSUPPORTED_VERSION`）。`V1-2` 在 `artifacts/<sha256>/` 中新增双轨流式 `MediaArtifactStore`（`media_blob` + `meta.json`）。`config.json` 无版本，缺省预算在读取时归一为 1,000,000。
 - 运行索引/详情：`runs.json` 只存摘要；`runs/<runId>.json` 存 transcript 与上下文预览。先写详情再写索引；索引引用缺失详情视为损坏，孤立详情不进入列表。
 - pending 原文与索引分离；创建/应用/丢弃先原子写 `pending.txn.json` 和必需原文/CAS，再保存带目标 revision 的 `project.json`，最后更新 `pending.json` 并删除日志。工程加载/打开按 base/target revision 回滚未提交事务或幂等重放已提交事务；日志损坏、revision 无法判定或恢复失败时拒绝暴露工程。原文上限 256 KiB，无效 Schema 也保留原文；`pending` 与 `invalid` 计入每树 50 条上限，应用/丢弃释放名额。
 - 结构化产物规范化使用保留 `json.Number` 精度的确定性 JSON；payload SHA-256 为 CAS ID。`Round.Kind` 是当前产物种类的授权真相，CAS `meta.json` 仅为首次写入元数据；元数据种类不一致时按轮次种类校验 payload。

@@ -1,7 +1,7 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { MarkerType, type Edge, type Node as FlowNode } from '@xyflow/react'
 import type { CandidateSource, Edge as ProjectEdge, Node, NodeParams, PendingSummary, RunStartOptions, RunStartResult, ScriptVersionDetail, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
-import { OutputKind, PendingStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import { NodeType, OutputKind, PendingStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { TopicCandidateFixture } from './graphApi'
 import type { CanvasEdgeData } from './edgeRouting'
 import { canvasNodeRects } from './nodeRects'
@@ -9,6 +9,37 @@ import { canvasNodeRects } from './nodeRects'
 export const COLLAPSED_NODE_HEIGHT = 56
 
 export type ChildNodeType = 'prompt' | 'agent' | 'script'
+
+export const MULTIMODAL_NODE_TYPES = [
+  'storyboard',
+  'image',
+  'image_gen',
+  'audio',
+  'video_gen',
+  'video_compose',
+] as const
+
+export type MultimodalNodeType = (typeof MULTIMODAL_NODE_TYPES)[number]
+
+export type CanvasFlowNodeType = `${Exclude<NodeType, NodeType.$zero>}`
+
+const MULTIMODAL_NODE_TYPE_SET: ReadonlySet<string> = new Set(MULTIMODAL_NODE_TYPES)
+const SUPPORTED_NODE_TYPE_SET: ReadonlySet<string> = new Set([
+  'topic',
+  'candidate',
+  'prompt',
+  'agent',
+  'script',
+  ...MULTIMODAL_NODE_TYPES,
+])
+
+export function isMultimodalNodeType(type: string | undefined): type is MultimodalNodeType {
+  return typeof type === 'string' && MULTIMODAL_NODE_TYPE_SET.has(type)
+}
+
+function isDefaultEdgeSlot(edge: Pick<ProjectEdge, 'sourcePort' | 'edgeRole'>): boolean {
+  return (edge.sourcePort || 'default') === 'default' && (edge.edgeRole || 'default') === 'default'
+}
 
 export type TopicCandidateOption = {
   nodeId: string
@@ -64,7 +95,7 @@ export type CanvasNodeData = {
   onAddChild: (nodeId: string, type: ChildNodeType) => void
 }
 
-export type CanvasFlowNode = FlowNode<CanvasNodeData, 'topic' | 'candidate' | 'prompt' | 'agent' | 'script'>
+export type CanvasFlowNode = FlowNode<CanvasNodeData, CanvasFlowNodeType>
 
 export function deriveHighlightedPath(snapshot: WorkspaceSnapshot): Set<string> {
   const activeNodeId = snapshot.project?.activeNodeId
@@ -100,25 +131,11 @@ export function candidateForNode(candidates: TopicCandidateFixture[] | undefined
 }
 
 export function inputHandleId(node: Node): string | null {
-  switch (node.type) {
-    case 'topic': return 'topic-input'
-    case 'candidate': return 'candidate-input'
-    case 'prompt': return 'prompt-input'
-    case 'agent': return 'agent-input'
-    case 'script': return 'script-input'
-    default: return null
-  }
+  return SUPPORTED_NODE_TYPE_SET.has(node.type) ? `${node.type}-input` : null
 }
 
 export function outputHandleId(node: Node): string | null {
-  switch (node.type) {
-    case 'topic': return 'topic-output'
-    case 'candidate': return 'candidate-output'
-    case 'prompt': return 'prompt-output'
-    case 'agent': return 'agent-output'
-    case 'script': return 'script-output'
-    default: return null
-  }
+  return SUPPORTED_NODE_TYPE_SET.has(node.type) ? `${node.type}-output` : null
 }
 
 function edgeSourceHandle(edge: ProjectEdge, parent: Node, child: Node): string | null {
@@ -168,6 +185,13 @@ export function nodeHandleLayoutKey(type: CanvasFlowNode['type'], data: CanvasNo
   }
   if (type === 'script') {
     return JSON.stringify({ type, collapsed: Boolean(data.node.collapsed), versions: data.node.scriptVersions ?? [] })
+  }
+  if (isMultimodalNodeType(type)) {
+    return JSON.stringify({
+      type,
+      collapsed: Boolean(data.node.collapsed),
+      assetVersions: data.node.assetVersions ?? [],
+    })
   }
   return JSON.stringify({ type, collapsed: Boolean(data.node.collapsed) })
 }
@@ -294,12 +318,13 @@ export function buildFlowModel(
   const topicCandidatesById = new Map<string, TopicCandidateOption[]>()
   const incomingCount = new Map<string, number>()
   const scriptsByAgent = new Map<string, Node[]>()
+  const defaultScriptEdgeCountByAgent = new Map<string, number>()
   const runInputsByAgent = new Map<string, RunInputOption[]>()
   for (const edge of projectEdges) {
     incomingCount.set(edge.targetNodeId, (incomingCount.get(edge.targetNodeId) ?? 0) + 1)
     const sourceNode = projectNodeById.get(edge.sourceNodeId)
     const targetNode = projectNodeById.get(edge.targetNodeId)
-    if (edge.kind === 'connection' && (edge.edgeRole || 'default') === 'default' && targetNode?.type === 'agent' && sourceNode) {
+    if (edge.kind === 'connection' && isDefaultEdgeSlot(edge) && targetNode?.type === 'agent' && sourceNode) {
       let role: RunInputOption['role'] = 'unsupported'
       if (sourceNode.type === 'prompt') role = 'task'
       else if (sourceNode.type === 'candidate') role = 'candidate'
@@ -331,6 +356,9 @@ export function buildFlowModel(
         scripts.push(targetNode)
       }
       scriptsByAgent.set(sourceNode.id, scripts)
+      if (isDefaultEdgeSlot(edge)) {
+        defaultScriptEdgeCountByAgent.set(sourceNode.id, (defaultScriptEdgeCountByAgent.get(sourceNode.id) ?? 0) + 1)
+      }
     }
   }
   for (const candidates of topicCandidatesById.values()) {
@@ -338,7 +366,11 @@ export function buildFlowModel(
   }
   const outputForAgent = (id: string): Node | undefined => {
     const scripts = scriptsByAgent.get(id) ?? []
-    return scripts.length === 1 && incomingCount.get(scripts[0].id) === 1 ? scripts[0] : undefined
+    return scripts.length === 1
+      && defaultScriptEdgeCountByAgent.get(id) === 1
+      && incomingCount.get(scripts[0].id) === 1
+      ? scripts[0]
+      : undefined
   }
   if (submittingNodeId && projectNodeById.get(submittingNodeId)?.type === 'agent') {
     const outputScript = outputForAgent(submittingNodeId)

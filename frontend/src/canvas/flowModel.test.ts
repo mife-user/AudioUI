@@ -381,11 +381,62 @@ describe('flowModel', () => {
   })
 
   it('offers both handle types on every unconnected node', () => {
-    for (const type of ['topic', 'candidate', 'prompt', 'agent', 'script']) {
+    for (const type of [
+      'topic',
+      'candidate',
+      'prompt',
+      'agent',
+      'script',
+      'storyboard',
+      'image',
+      'image_gen',
+      'audio',
+      'video_gen',
+      'video_compose',
+    ]) {
       const value = makeNode(`n_${type}`, type)
       expect(inputHandleId(value)).toBe(`${type}-input`)
       expect(outputHandleId(value)).toBe(`${type}-output`)
     }
+  })
+
+  it('changes multimodal handle measurement keys when assetVersions change', () => {
+    const image = makeNode('n_image', 'image', '', {
+      assetVersions: [{ n: 1, artifactId: 'sha256:img-v1', runId: 'r_one' }],
+    })
+    const before = buildFlowModel(snapshot([image]), vi.fn()).nodes.find((node) => node.id === image.id)
+    const after = buildFlowModel(snapshot([{
+      ...image,
+      assetVersions: [
+        ...(image.assetVersions ?? []),
+        { n: 2, artifactId: 'sha256:img-v2', runId: 'r_two' },
+      ],
+    }]), vi.fn()).nodes.find((node) => node.id === image.id)
+    if (!before || !after) throw new Error('multimodal flow node missing')
+
+    expect(nodeHandleLayoutKey(before.type, before.data)).not.toBe(nodeHandleLayoutKey(after.type, after.data))
+  })
+
+  it('ignores non-default sourcePort or edgeRole edges for runInputsByAgent and outputForAgent', () => {
+    const prompt = makeNode('n_prompt', 'prompt', '', { params: { instruction: '写分镜' } })
+    const agent = makeNode('n_agent', 'agent')
+    const script = makeNode('n_script', 'script')
+    const view = snapshot([prompt, agent, script], agent.id)
+    view.edges = [
+      { id: 'edge_prompt_alt', sourceNodeId: prompt.id, sourcePort: 'alt', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'edge_prompt_role', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRolePrompt, sourceVersion: 0 },
+      { id: 'edge_script_alt', sourceNodeId: agent.id, sourcePort: 'alt', targetNodeId: script.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+    ]
+    const agentData = buildFlowModel(view, vi.fn()).nodes.find((node) => node.id === agent.id)?.data
+    expect(agentData?.runInputs).toEqual([])
+    expect(agentData?.outputScript).toBeUndefined()
+    expect(agentData?.outputAmbiguous).toBe(true)
+
+    view.edges = [
+      { id: 'edge_script_role', sourceNodeId: agent.id, sourcePort: 'default', targetNodeId: script.id, kind: 'connection', edgeRole: EdgeRole.EdgeRolePrompt, sourceVersion: 0 },
+    ]
+    const roleAgentData = buildFlowModel(view, vi.fn()).nodes.find((node) => node.id === agent.id)?.data
+    expect(roleAgentData?.outputScript).toBeUndefined()
   })
 
   it('does not guess an output binding when an Agent has multiple Script targets', () => {

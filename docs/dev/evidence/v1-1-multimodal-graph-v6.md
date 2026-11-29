@@ -51,3 +51,11 @@
 - 未实现 `V1-2`（`MediaArtifactStore` / `tools/ffmpeg` / `RunGuard`）、`V1-3`（`VideoProvider` / Seedance / `secrets.dpapi`）、`V1-4`（多模态具名槽位 Handle UI 与 `image`/`video_gen` 节点卡片）或 `V2～V4`。
 - 未启动图形界面窗口、未启动真实 Claude CLI / Agent 会话、未连接外网或外部模型 API。
 - 本记录仅证明代码实现与离线门禁自检通过，**不替代用户对 `V1-1` 的评审与验收**。
+
+## 5. PR 代码审查加固修复补充
+
+根据 PR 代码审查意见已完成以下专项加固修复（最终仍待用户按对应 `AC-V-02`、`AC-V-03` 验收）：
+
+- **`SetEdgeSourceVersion` 子树锁对称性**：补齐源版本变更前对下游子树与相关运行锁的对称检查，防止运行中修改导致锁保护不一致。
+- **`MultimodalInputSnapshot` 校验与 `CandidateIndex` 冻结**：加固 `MultimodalInputSnapshot` 一致性校验，并在 `Candidate` 作为多模态上游输入时冻结其 `CandidateIndex` 来源绑定。
+- **前端多模态占位节点补齐**：为 6 类多模态节点（`storyboard` / `image` / `image_gen` / `audio` / `video_gen` / `video_compose`）补齐前端画布占位节点映射，确保载入 v6 多模态工程时画布可正常展示（完整 `V1-4` 卡片与具名槽位 Handle UI 仍待后续实现）。

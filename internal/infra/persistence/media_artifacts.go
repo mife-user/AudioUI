@@ -95,14 +95,14 @@ func (s *MediaArtifactStore) Put(ctx context.Context, reader io.Reader, meta ent
 		if !info.IsDir() {
 			return entity.MediaArtifact{}, fmt.Errorf("%w: %s is not a directory", ErrArtifactCorrupt, finalDir)
 		}
-		return s.verifyExistingLocked(ctx, hexHash)
+		return s.verifyExistingWithKindLocked(ctx, hexHash, normalized.MediaKind)
 	} else if !os.IsNotExist(statErr) {
 		return entity.MediaArtifact{}, statErr
 	}
 
 	if err := os.Rename(staging, finalDir); err != nil {
 		if _, statErr := os.Lstat(finalDir); statErr == nil {
-			return s.verifyExistingLocked(ctx, hexHash)
+			return s.verifyExistingWithKindLocked(ctx, hexHash, normalized.MediaKind)
 		}
 		return entity.MediaArtifact{}, err
 	}
@@ -183,6 +183,9 @@ func (s *MediaArtifactStore) Exists(ctx context.Context, id string) (bool, error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if payloadInfo, statErr := os.Lstat(filepath.Join(s.artifactDir(hexHash), "payload.json")); statErr == nil && !payloadInfo.IsDir() {
+		return false, nil
+	}
 	_, _, err = s.statLocked(hexHash)
 	if err == nil {
 		return true, nil
@@ -243,6 +246,17 @@ func (s *MediaArtifactStore) statLocked(hexHash string) (entity.MediaArtifact, s
 		return entity.MediaArtifact{}, "", err
 	}
 	return mediaArtifactFromMeta(hexHash, meta), absBlob, nil
+}
+
+func (s *MediaArtifactStore) verifyExistingWithKindLocked(ctx context.Context, hexHash string, wantKind valueobject.MediaKind) (entity.MediaArtifact, error) {
+	existing, err := s.verifyExistingLocked(ctx, hexHash)
+	if err != nil {
+		return entity.MediaArtifact{}, err
+	}
+	if existing.MediaKind != wantKind {
+		return entity.MediaArtifact{}, fmt.Errorf("%w: media kind %q conflicts with existing %q", ErrArtifactInvalid, wantKind, existing.MediaKind)
+	}
+	return existing, nil
 }
 
 func (s *MediaArtifactStore) verifyExistingLocked(ctx context.Context, hexHash string) (entity.MediaArtifact, error) {

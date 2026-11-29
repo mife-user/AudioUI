@@ -3,6 +3,7 @@
 package ffmpeg
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,7 @@ import (
 func configureCommand(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP,
+		CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP,
 	}
 	cmd.WaitDelay = 500 * time.Millisecond
 	cmd.Cancel = func() error {
@@ -32,8 +33,13 @@ func killProcessTree(process *os.Process) error {
 	if root := os.Getenv("SystemRoot"); root != "" {
 		taskkill = filepath.Join(root, "System32", "taskkill.exe")
 	}
-	kill := exec.Command(taskkill, "/T", "/F", "/PID", strconv.Itoa(process.Pid))
-	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	kill := exec.CommandContext(ctx, taskkill, "/T", "/F", "/PID", strconv.Itoa(process.Pid))
+	kill.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NO_WINDOW,
+	}
 	if err := kill.Run(); err != nil {
 		return process.Kill()
 	}

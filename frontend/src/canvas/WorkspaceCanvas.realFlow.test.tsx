@@ -1144,4 +1144,103 @@ describe('WorkspaceCanvas with real React Flow', () => {
     expect(screen.queryByRole('button', { name: /断开 n_topic 到 n_candidate/ })).not.toBeInTheDocument()
     expect(container.querySelector('[data-testid="reconnect-grip-e_candidate"]')).not.toBeInTheDocument()
   })
+
+  it('renders v6 multimodal placeholder nodes without 003 errors and draws slot edges', async () => {
+    const storyboard = makeNode('n_storyboard', 'storyboard', '', {
+      title: '分镜板',
+      assetVersions: [{ n: 1, artifactId: 'sha256:sb-v1', runId: 'r_sb' }],
+    })
+    const image = makeNode('n_image', 'image', '', {
+      title: '关键帧图像',
+      assetVersions: [
+        { n: 1, artifactId: 'sha256:img-v1', runId: 'r_img_1' },
+        { n: 2, artifactId: 'sha256:img-v2', runId: 'r_img_2' },
+      ],
+    })
+    const imageGen = makeNode('n_image_gen', 'image_gen', '', { title: '生图节点' })
+    const audio = makeNode('n_audio', 'audio', '', { title: '旁白配音' })
+    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '图生视频' })
+    const videoCompose = makeNode('n_video_compose', 'video_compose', '', { title: '成片合成' })
+    const snapshot: WorkspaceSnapshot = {
+      project: { id: 'p_real_flow', name: 'v6 多模态画布', revision: 1, activeNodeId: storyboard.id },
+      nodes: [storyboard, image, imageGen, audio, videoGen, videoCompose],
+      edges: [
+        { id: 'e_sb_img_gen', sourceNodeId: storyboard.id, sourcePort: 'default', targetNodeId: imageGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRolePrompt, sourceVersion: 1 },
+        { id: 'e_img_video', sourceNodeId: image.id, sourcePort: 'default', targetNodeId: videoGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleFirstFrame, sourceVersion: 2 },
+        { id: 'e_audio_compose', sourceNodeId: audio.id, sourcePort: 'default', targetNodeId: videoCompose.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleAudioTrack, sourceVersion: 0 },
+        { id: 'e_video_compose', sourceNodeId: videoGen.id, sourcePort: 'default', targetNodeId: videoCompose.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleTimelineClip, sourceVersion: 0 },
+      ],
+      nodePaths: {},
+      pending: [],
+      runs: [],
+      chains: [],
+      lockedNodeIds: [],
+    }
+    const { container } = render(
+      <WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />,
+    )
+
+    await waitFor(() => {
+      for (const node of snapshot.nodes ?? []) {
+        expect(container.querySelector(`.react-flow__node[data-id="${node.id}"]`)).toBeVisible()
+        expect(container.querySelector(`[data-id="${node.id}"] [data-handleid="${node.type}-input"]`)).toBeInTheDocument()
+        expect(container.querySelector(`[data-id="${node.id}"] [data-handleid="${node.type}-output"]`)).toBeInTheDocument()
+      }
+    })
+    for (const label of ['分镜', '图像', '生图', '配音', '视频生成', '视频合成']) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    expect(screen.getByText('已保存版本：2')).toBeInTheDocument()
+    expect(screen.getAllByText('多模态节点交互将在 V1-4 开放')).toHaveLength(6)
+    expect(screen.queryByText(/画布渲染错误\s*003|Node type.*not found/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(container.querySelectorAll('.react-flow__edge-path')).toHaveLength(4))
+  })
+
+  it('displays non-default sourcePort, edgeRole and fixed multimodal sourceVersion in relation popover and disconnect dialog', async () => {
+    const image = makeNode('n_image', 'image', '', {
+      title: '首帧图',
+      assetVersions: [
+        { n: 1, artifactId: 'sha256:img-v1', runId: 'r_img_1' },
+        { n: 2, artifactId: 'sha256:img-v2', runId: 'r_img_2' },
+      ],
+    })
+    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '镜头视频' })
+    const snapshot: WorkspaceSnapshot = {
+      project: { id: 'p_real_flow', name: '槽位测试', revision: 1, activeNodeId: image.id },
+      nodes: [image, videoGen],
+      edges: [
+        {
+          id: 'e_slot_first_frame',
+          sourceNodeId: image.id,
+          sourcePort: 'alt',
+          targetNodeId: videoGen.id,
+          kind: 'connection',
+          edgeRole: EdgeRole.EdgeRoleFirstFrame,
+          sourceVersion: 2,
+        },
+      ],
+      nodePaths: {},
+      pending: [],
+      runs: [],
+      chains: [],
+      lockedNodeIds: [],
+    }
+    const { container } = render(
+      <WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />,
+    )
+
+    const edge = await waitFor(() => {
+      const current = container.querySelector<SVGGElement>('.react-flow__edge[data-id="e_slot_first_frame"]')
+      if (!current) throw new Error('slot edge missing from fixture')
+      return current
+    })
+    fireEvent.click(edge, { clientX: 150, clientY: 180 })
+
+    expect(await screen.findByText('端口 alt · 槽位 first_frame')).toBeInTheDocument()
+    expect(screen.getByText('已固定版本 v2')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '断开 首帧图 到 镜头视频' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认断开连接' })
+    expect(dialog).toHaveTextContent('端口 alt · 槽位 first_frame')
+  })
 })

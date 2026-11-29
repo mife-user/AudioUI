@@ -53,3 +53,11 @@
 - 本机通过 `PATH` 中的 FFmpeg 8.1.1 执行了真实媒体集成单测与 `--self-check`；`<exe>/tools/ffmpeg/` 随包优先及半套错误目前仅由单测桩文件覆盖。
 - 未启动桌面 GUI 窗口、未启动真实 Claude CLI / Agent 会话、未连接外网或外部模型 API。
 - 本记录仅证明代码实现与离线门禁自检通过，**不替代用户对 `V1-1` 与 `V1-2` 的评审与验收**。
+
+## 5. PR 代码审查加固修复补充
+
+根据 PR 代码审查意见已完成以下专项加固修复（最终仍待用户按对应 `AC-V-01`、`AC-V-02` 验收）：
+
+- **Bash 引号、NTFS 尾点与 ADS 隔离加固**：完善 `RunGuard` 与权限策略对 Bash 引号路径、Windows NTFS 尾部点号/空格规避及备用数据流（ADS `:`）访问 `tools/` 与 `secrets*` 的拦截。
+- **系统 `PATH` 符号链接与 `CREATE_NO_WINDOW` 修复**：加固系统 `PATH` 中 `ffmpeg`/`ffprobe` 符号链接与祖先目录 reparse point 检查，并修正 Windows 子进程隐藏控制台创建标志（`CREATE_NO_WINDOW`）。
+- **`MediaArtifactStore` 跨模态去重检查**：在流式 `Put` 幂等去重路径校验既有条目的 `MediaKind` 与扩展名一致性，防止同哈希跨模态写入静默冲突。

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +20,9 @@ import (
 )
 
 const (
-	defaultInspectTimeout   = 30 * time.Second
-	maxFFprobeJSONBytes     = 2 * 1024 * 1024
-	lastFrameTailSeekThresh = int64(3500)
+	defaultInspectTimeout  = 30 * time.Second
+	maxFFprobeJSONBytes    = 2 * 1024 * 1024
+	lastFrameTailSeekMinMs = int64(1500)
 )
 
 // Inspector executes ffprobe and ffmpeg subprocesses with strict local path
@@ -120,8 +121,12 @@ func (i *Inspector) ExtractFrame(ctx context.Context, req port.FrameExtractReque
 	if info.Video == nil || info.Video.Width <= 0 || info.Video.Height <= 0 {
 		return port.FrameExtractResult{}, fmt.Errorf("%w: media has no valid video stream", port.ErrFrameExtractFailed)
 	}
-	if req.Mode == valueobject.FrameExtractAtMs && info.DurationMs > 0 && req.AtMs > info.DurationMs {
-		return port.FrameExtractResult{}, fmt.Errorf("%w: timestamp %dms exceeds duration %dms", port.ErrFrameExtractFailed, req.AtMs, info.DurationMs)
+	limitMs := info.DurationMs
+	if info.Video.DurationMs > limitMs {
+		limitMs = info.Video.DurationMs
+	}
+	if req.Mode == valueobject.FrameExtractAtMs && limitMs > 0 && req.AtMs > limitMs {
+		return port.FrameExtractResult{}, fmt.Errorf("%w: timestamp %dms exceeds duration %dms", port.ErrFrameExtractFailed, req.AtMs, limitMs)
 	}
 
 	outDir := filepath.Dir(absOutput)
@@ -143,7 +148,7 @@ func (i *Inspector) ExtractFrame(ctx context.Context, req port.FrameExtractReque
 	runCtx, cancel := withDefaultTimeout(ctx, defaultInspectTimeout)
 	defer cancel()
 
-	if err := i.runExtract(runCtx, toolchain.FFmpegPath, absInput, tmpPath, req.Mode, req.AtMs, info.DurationMs, format); err != nil {
+	if err := i.runExtract(runCtx, toolchain.FFmpegPath, absInput, tmpPath, req.Mode, req.AtMs, limitMs, format); err != nil {
 		return port.FrameExtractResult{}, fmt.Errorf("%w: %v", port.ErrFrameExtractFailed, err)
 	}
 
@@ -179,22 +184,49 @@ func (i *Inspector) runExtract(
 	format valueobject.FrameImageFormat,
 ) error {
 	if mode == valueobject.FrameExtractAtMs {
+		_ = os.Truncate(tmpOutput, 0)
 		args := buildAtMsArgs(absInput, tmpOutput, atMs, format)
 		_, err := i.runCommand(ctx, ffmpegBin, args...)
+		if err == nil && fileNonEmpty(tmpOutput) {
+			return nil
+		}
+		// Seeking to at_ms near or equal to container duration can land past the
+		// final frame PTS and yield an empty output; fall back to tail extraction.
+		if (durationMs == 0 || atMs <= durationMs) && !fileNonEmpty(tmpOutput) &&
+			(err == nil || (durationMs > 0 && durationMs-atMs <= 2000)) {
+			return i.runLastFrameExtract(ctx, ffmpegBin, absInput, tmpOutput, durationMs, format)
+		}
 		return err
 	}
+	return i.runLastFrameExtract(ctx, ffmpegBin, absInput, tmpOutput, durationMs, format)
+}
 
-	if durationMs > lastFrameTailSeekThresh {
-		fastArgs := buildLastFrameArgs(absInput, tmpOutput, format, true)
-		if _, err := i.runCommand(ctx, ffmpegBin, fastArgs...); err == nil {
-			if stat, statErr := os.Stat(tmpOutput); statErr == nil && stat.Size() > 0 {
+func (i *Inspector) runLastFrameExtract(
+	ctx context.Context,
+	ffmpegBin string,
+	absInput string,
+	tmpOutput string,
+	durationMs int64,
+	format valueobject.FrameImageFormat,
+) error {
+	if durationMs == 0 || durationMs > lastFrameTailSeekMinMs {
+		for _, sseof := range []string{"-1", "-5", "-20"} {
+			_ = os.Truncate(tmpOutput, 0)
+			args := buildLastFrameArgs(absInput, tmpOutput, format, sseof)
+			if _, err := i.runCommand(ctx, ffmpegBin, args...); err == nil && fileNonEmpty(tmpOutput) {
 				return nil
 			}
 		}
 	}
-	fullArgs := buildLastFrameArgs(absInput, tmpOutput, format, false)
+	_ = os.Truncate(tmpOutput, 0)
+	fullArgs := buildLastFrameArgs(absInput, tmpOutput, format, "")
 	_, err := i.runCommand(ctx, ffmpegBin, fullArgs...)
 	return err
+}
+
+func fileNonEmpty(path string) bool {
+	stat, err := os.Stat(path)
+	return err == nil && stat.Size() > 0
 }
 
 func buildAtMsArgs(absInput, tmpOutput string, atMs int64, format valueobject.FrameImageFormat) []string {
@@ -209,13 +241,13 @@ func buildAtMsArgs(absInput, tmpOutput string, atMs int64, format valueobject.Fr
 	return append(args, tmpOutput)
 }
 
-func buildLastFrameArgs(absInput, tmpOutput string, format valueobject.FrameImageFormat, tailSeek bool) []string {
+func buildLastFrameArgs(absInput, tmpOutput string, format valueobject.FrameImageFormat, sseof string) []string {
 	args := []string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
 		"-protocol_whitelist", "file",
 	}
-	if tailSeek {
-		args = append(args, "-sseof", "-3")
+	if sseof != "" {
+		args = append(args, "-sseof", sseof)
 	}
 	args = append(args, "-i", absInput, "-update", "1")
 	args = append(args, imageCodecArgs(format)...)
@@ -311,10 +343,23 @@ func validateSafeLocalPath(raw string) (string, error) {
 	if strings.Contains(trimmed, "://") {
 		return "", errors.New("URI schemes are not allowed")
 	}
+	if strings.HasPrefix(trimmed, `\`) || strings.HasPrefix(trimmed, "//") || (runtime.GOOS == "windows" && strings.HasPrefix(trimmed, "/")) {
+		return "", errors.New("UNC and root-relative paths are not allowed")
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(trimmed), "/") {
+		if seg == ".." {
+			return "", errors.New("path traversal segments are not allowed")
+		}
+	}
 	if colon := strings.IndexByte(trimmed, ':'); colon >= 0 {
-		// Permit only a Windows drive prefix like "C:\..." or "D:/...".
-		if colon != 1 || !isASCIIAlpha(trimmed[0]) || (len(trimmed) > 2 && trimmed[2] != '\\' && trimmed[2] != '/') {
-			return "", errors.New("protocol prefixes are not allowed")
+		// Permit only a Windows drive prefix like "C:\..." or "D:/..." with no trailing ADS colon.
+		validDrive := colon == 1 &&
+			isASCIIAlpha(trimmed[0]) &&
+			len(trimmed) >= 3 &&
+			(trimmed[2] == '\\' || trimmed[2] == '/') &&
+			strings.IndexByte(trimmed[2:], ':') < 0
+		if !validDrive {
+			return "", errors.New("protocol prefixes and alternate data streams are not allowed")
 		}
 	}
 	abs, err := filepath.Abs(trimmed)
@@ -334,18 +379,22 @@ type ffprobeJSON struct {
 }
 
 type ffprobeStream struct {
-	CodecType    string `json:"codec_type"`
-	CodecName    string `json:"codec_name"`
-	Profile      string `json:"profile"`
-	PixFmt       string `json:"pix_fmt"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	RFrameRate   string `json:"r_frame_rate"`
-	AvgFrameRate string `json:"avg_frame_rate"`
-	Duration     string `json:"duration"`
-	SampleRate   string `json:"sample_rate"`
-	Channels     int    `json:"channels"`
-	Disposition  struct {
+	CodecType    string            `json:"codec_type"`
+	CodecName    string            `json:"codec_name"`
+	Profile      string            `json:"profile"`
+	PixFmt       string            `json:"pix_fmt"`
+	Width        int               `json:"width"`
+	Height       int               `json:"height"`
+	RFrameRate   string            `json:"r_frame_rate"`
+	AvgFrameRate string            `json:"avg_frame_rate"`
+	Duration     string            `json:"duration"`
+	SampleRate   string            `json:"sample_rate"`
+	Channels     int               `json:"channels"`
+	Tags         map[string]string `json:"tags"`
+	SideDataList []struct {
+		Rotation float64 `json:"rotation"`
+	} `json:"side_data_list"`
+	Disposition struct {
 		AttachedPic int `json:"attached_pic"`
 	} `json:"disposition"`
 }
@@ -382,12 +431,16 @@ func parseFFprobeOutput(raw []byte) (valueobject.MediaStreamInfo, error) {
 			if streamDur == 0 {
 				streamDur = info.DurationMs
 			}
+			width, height := stream.Width, stream.Height
+			if rot := extractStreamRotation(stream); int(math.Round(math.Abs(rot)))%180 == 90 {
+				width, height = height, width
+			}
 			info.Video = &valueobject.VideoStreamInfo{
 				Codec:        stream.CodecName,
 				Profile:      stream.Profile,
 				PixFmt:       stream.PixFmt,
-				Width:        stream.Width,
-				Height:       stream.Height,
+				Width:        width,
+				Height:       height,
 				FrameRateNum: num,
 				FrameRateDen: den,
 				FPS:          fps,
@@ -446,6 +499,21 @@ func parseInt64String(raw string) int64 {
 	return v
 }
 
+func extractStreamRotation(stream ffprobeStream) float64 {
+	for _, sd := range stream.SideDataList {
+		if sd.Rotation != 0 && !math.IsNaN(sd.Rotation) && !math.IsInf(sd.Rotation, 0) {
+			return sd.Rotation
+		}
+	}
+	if raw, ok := stream.Tags["rotate"]; ok {
+		rot, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if err == nil && !math.IsNaN(rot) && !math.IsInf(rot, 0) {
+			return rot
+		}
+	}
+	return 0
+}
+
 func parseFrameRate(raw string) (int, int, float64) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed == "0/0" || strings.EqualFold(trimmed, "N/A") {
@@ -460,16 +528,13 @@ func parseFrameRate(raw string) (int, int, float64) {
 		return num, den, float64(num) / float64(den)
 	}
 	fps, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil || fps <= 0 {
+	if err != nil || fps <= 0 || math.IsNaN(fps) || math.IsInf(fps, 0) {
 		return 0, 0, 0
 	}
 	return 0, 0, fps
 }
 
 func withDefaultTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
-	if _, hasDeadline := ctx.Deadline(); hasDeadline {
-		return ctx, func() {}
-	}
 	return context.WithTimeout(ctx, d)
 }
 

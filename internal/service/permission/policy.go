@@ -12,9 +12,9 @@ import (
 )
 
 var (
-	shellMetaPattern      = regexp.MustCompile("[|&;<>`$(){}]")
+	shellMetaPattern      = regexp.MustCompile("[|&;<>`$(){}'\"*?\\[\\]]")
 	destructivePattern    = regexp.MustCompile(`(?i)(\bformat\b|\bdiskpart\b|\bmkfs\b|\bshutdown\b|\breboot\b|\bbcdedit\b|\breg\s+delete\b|rm\s+-rf\s+[\\/]|rd\s+/s|del\s+/[fsq])`)
-	bashUnsafePathPattern = regexp.MustCompile(`(?i)(~|%[a-z_]+%|\$home|[a-z]:|\\\\|(^|\s)/|\.\.|(^|[\s\\/])(runtime|artifacts|tools)([\\/\s]|$)|(^|[\s\\/])secrets(\.[a-z0-9_-]+)*([\\/\s]|$))`)
+	bashUnsafePathPattern = regexp.MustCompile(`(?i)(~|%[a-z_]+%|\$home|[a-z]:|\\\\|(^|[\s'":=])[\\/]|\.\.|(^|[\s\\/'":=])(runtime|artifacts|tools)([\\/\s'":.]|$)|(^|[\s\\/'":=])secrets(\.[a-z0-9_-]+)*([\\/\s'":.]|$))`)
 	bashWriteFlagPattern  = regexp.MustCompile(`(?i)(--output|-fprintf|-fprint|-fls|-execdir|-exec|-ok|-delete|--ext-diff)`)
 )
 
@@ -107,11 +107,14 @@ func (p *Policy) checkBash(input map[string]any) port.PolicyResult {
 	if len(fields) == 0 {
 		return port.PolicyResult{Decision: port.PolicyDeny, Tier: valueobject.PermissionHardDeny, Reason: "空命令"}
 	}
-	if p.Paths != nil {
-		for _, field := range fields[1:] {
-			if strings.HasPrefix(field, "-") {
-				continue
+	for _, field := range fields[1:] {
+		if strings.HasPrefix(field, "-") {
+			if res, handled := p.checkBashFlag(field, command); handled {
+				return res
 			}
+			continue
+		}
+		if p.Paths != nil {
 			if _, err := p.Paths.Resolve(field); err != nil {
 				return port.PolicyResult{Decision: port.PolicyDeny, Tier: valueobject.PermissionHardDeny, Reason: "Bash 参数路径越界", Command: command}
 			}
@@ -135,6 +138,48 @@ func (p *Policy) checkBash(input map[string]any) port.PolicyResult {
 		}
 	}
 	return port.PolicyResult{Decision: port.PolicyConfirm, Tier: valueobject.PermissionConfirm, Reason: "写命令/解释器/未知命令", Risk: "执行命令", Command: command}
+}
+
+// checkBashFlag 校验带 "=" 赋值的选项右侧路径以及无 "=" 但含路径分隔符的选项，
+// 防止通过 --file=secrets.dpapi 或 -I../escape 绕过路径边界检查。
+func (p *Policy) checkBashFlag(field, command string) (port.PolicyResult, bool) {
+	if eqIdx := strings.IndexByte(field, '='); eqIdx >= 0 {
+		val := field[eqIdx+1:]
+		if val == "" || strings.HasPrefix(val, "-") {
+			return port.PolicyResult{}, false
+		}
+		if p.Paths != nil {
+			if _, err := p.Paths.Resolve(val); err != nil {
+				return port.PolicyResult{
+					Decision: port.PolicyDeny,
+					Tier:     valueobject.PermissionHardDeny,
+					Reason:   "Bash 参数路径越界",
+					Command:  command,
+				}, true
+			}
+		}
+		return port.PolicyResult{}, false
+	}
+	if strings.ContainsAny(field, `/\`) {
+		if p.Paths != nil && len(field) > 2 && field[1] != '-' {
+			if _, err := p.Paths.Resolve(field[2:]); err != nil {
+				return port.PolicyResult{
+					Decision: port.PolicyDeny,
+					Tier:     valueobject.PermissionHardDeny,
+					Reason:   "Bash 参数路径越界",
+					Command:  command,
+				}, true
+			}
+		}
+		return port.PolicyResult{
+			Decision: port.PolicyConfirm,
+			Tier:     valueobject.PermissionConfirm,
+			Reason:   "Bash 选项包含路径分隔符",
+			Risk:     "执行命令",
+			Command:  command,
+		}, true
+	}
+	return port.PolicyResult{}, false
 }
 
 func (p *Policy) resolvePaths(input map[string]any, access pathAccess) ([]string, error) {

@@ -353,7 +353,45 @@ export function U9IntegrationFixture() {
     return { projectId: PROJECT_ID, projectRevision, nodeId }
   }, [publishSnapshot])
 
-  const graphAPI = useMemo<GraphAPI>(() => ({
+  const graphAPI = useMemo<GraphAPI>(() => {
+    const connectEdge = async (
+      sourceNodeId: string,
+      sourcePort: string,
+      targetNodeId: string,
+      edgeRole: EdgeRole,
+    ): Promise<GraphMutationReceipt> => {
+      const normalizedPort = sourcePort || 'default'
+      const normalizedRole = edgeRole || EdgeRole.EdgeRoleDefault
+      const current = snapshotRef.current
+      if (!current.project || current.project.id !== PROJECT_ID) throw new Error('FIXTURE_PROJECT_CHANGED')
+      const exists = (current.edges ?? []).some((edge) =>
+        edge.sourceNodeId === sourceNodeId
+        && (edge.sourcePort || 'default') === normalizedPort
+        && edge.targetNodeId === targetNodeId
+        && (edge.edgeRole || EdgeRole.EdgeRoleDefault) === normalizedRole,
+      )
+      if (exists) {
+        return { projectId: PROJECT_ID, projectRevision: current.project.revision, nodeId: targetNodeId }
+      }
+      const sourceNode = (current.nodes ?? []).find((node) => node.id === sourceNodeId)
+      const latestScriptVersion = (sourceNode?.scriptVersions ?? []).reduce((max, version) => Math.max(max, version.n), 0)
+      const latestAssetVersion = (sourceNode?.assetVersions ?? []).reduce((max, version) => Math.max(max, version.n), 0)
+      const initialSourceVersion = latestScriptVersion || latestAssetVersion || 0
+      return commitGraph((snapshotState) => ({
+        ...snapshotState,
+        edges: [...(snapshotState.edges ?? []), {
+          id: `fixture_edge_${sourceNodeId}_${targetNodeId}_${snapshotState.project?.revision ?? 0}`,
+          sourceNodeId,
+          sourcePort: normalizedPort,
+          targetNodeId,
+          kind: 'connection',
+          edgeRole: normalizedRole,
+          sourceVersion: initialSourceVersion,
+        }],
+      }), targetNodeId)
+    }
+
+    return {
     addNode: async (request) => {
       const id = `fixture_node_${nextNodeId.current++}`
       const type = request.type as Node['type']
@@ -379,30 +417,13 @@ export function U9IntegrationFixture() {
         nodePaths: { ...current.nodePaths, [id]: [...(current.nodePaths?.[request.parent] ?? []), id] },
       }), id)
     },
-    connect: async (sourceId, targetId) => commitGraph((current) => ({
-      ...current,
-      edges: [...(current.edges ?? []), {
-        id: `fixture_edge_${sourceId}_${targetId}_${current.project?.revision ?? 0}`,
-        sourceNodeId: sourceId,
-        sourcePort: 'default',
-        targetNodeId: targetId,
-        kind: 'connection',
-        edgeRole: EdgeRole.EdgeRoleDefault,
-        sourceVersion: 0,
-      }],
-    }), targetId),
-    connectSlot: async (request) => commitGraph((current) => ({
-      ...current,
-      edges: [...(current.edges ?? []), {
-        id: `fixture_edge_${request.sourceNodeId}_${request.targetNodeId}_${current.project?.revision ?? 0}`,
-        sourceNodeId: request.sourceNodeId,
-        sourcePort: request.sourcePort || 'default',
-        targetNodeId: request.targetNodeId,
-        kind: 'connection',
-        edgeRole: request.edgeRole || EdgeRole.EdgeRoleDefault,
-        sourceVersion: 0,
-      }],
-    }), request.targetNodeId),
+    connect: async (sourceId, targetId) => connectEdge(sourceId, 'default', targetId, EdgeRole.EdgeRoleDefault),
+    connectSlot: async (request) => connectEdge(
+      request.sourceNodeId,
+      request.sourcePort || 'default',
+      request.targetNodeId,
+      request.edgeRole || EdgeRole.EdgeRoleDefault,
+    ),
     disconnect: async (edgeId) => commitGraph((current) => ({
       ...current,
       edges: (current.edges ?? []).filter((edge) => edge.id !== edgeId),
@@ -461,7 +482,8 @@ export function U9IntegrationFixture() {
       if (!node || !scriptVersion) throw new Error('FIXTURE_SCRIPT_VERSION_NOT_FOUND')
       return { nodeId, version: scriptVersion, payload: SCRIPT_PAYLOAD } satisfies ScriptVersionDetail
     },
-  }), [commitGraph, publishSnapshot])
+    }
+  }, [commitGraph, publishSnapshot])
 
   const onPendingRead = useCallback(async (id: string, projectId: string): Promise<PendingDetail> => {
     if (projectId !== PROJECT_ID || id !== PENDING_ID) throw new Error('FIXTURE_PENDING_NOT_FOUND')
