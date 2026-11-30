@@ -110,11 +110,14 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
   const [format, setFormat] = useState<FrameImageFormat>(imageParams?.format || FrameImageFormat.FrameFormatPNG)
   const [busyOp, setBusyOp] = useState<'import' | 'extract' | null>(null)
   const [opError, setOpError] = useState('')
+  const [mediaLoadError, setMediaLoadError] = useState('')
+  const [mediaReloadNonce, setMediaReloadNonce] = useState(0)
 
   useEffect(() => {
     setReads({})
     inFlight.current.clear()
     setOpError('')
+    setMediaLoadError('')
     setBusyOp(null)
     setSelectedVersionNum(latestVersion?.n ?? null)
     prevVersionCount.current = versions.length
@@ -160,6 +163,10 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
   }, [id, onGetNodeAssetVersion, projectId])
 
   useEffect(() => {
+    setMediaLoadError('')
+  }, [projectId, id, previewVersion?.n, previewVersion?.artifactId])
+
+  useEffect(() => {
     if (previewVersion) loadVersion(previewVersion)
   }, [previewVersion?.n, previewVersion?.artifactId, loadVersion])
 
@@ -169,7 +176,8 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
     ? parseImageManifest(previewRead.detail.payload)
     : null
 
-  const videoInputEdge = incomingSlotEdges.find((edge) => edge.sourceType === 'video_gen')
+  const videoInputEdges = incomingSlotEdges.filter((edge) => edge.sourceType === 'video_gen')
+  const videoInputEdge = videoInputEdges[0]
   const opDisabled = runningLocked || node.locked || mutationsDisabled || busyOp !== null
   const statusText = runningLocked
     ? '运行中 · 只读'
@@ -280,14 +288,38 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
                   <button type="button" className="multimodal-mini-btn nodrag" onClick={() => loadVersion(previewVersion, true)}>重试</button>
                 </div>
               ) : null}
+              {previewRead?.status === 'ready' && !previewManifest ? (
+                <div className="multimodal-inline-error" role="alert">
+                  <span>图像清单格式无效，无法预览。</span>
+                </div>
+              ) : null}
               {previewManifest ? (
                 <>
-                  <img
-                    className="image-node-preview"
-                    loading="lazy"
-                    src={buildNodeMediaUrl(projectId, id, previewVersion.n, previewVersion.artifactId, 'primary')}
-                    alt={`${node.title} v${previewVersion.n}`}
-                  />
+                  {mediaLoadError ? (
+                    <div className="multimodal-inline-error" role="alert">
+                      <span>{mediaLoadError}</span>
+                      <button
+                        type="button"
+                        className="multimodal-mini-btn nodrag"
+                        onClick={() => {
+                          setMediaLoadError('')
+                          setMediaReloadNonce((value) => value + 1)
+                        }}
+                      >
+                        重试
+                      </button>
+                    </div>
+                  ) : (
+                    <img
+                      key={`${id}:${previewVersion.n}:${previewVersion.artifactId}:${mediaReloadNonce}`}
+                      className="image-node-preview"
+                      loading="lazy"
+                      src={buildNodeMediaUrl(projectId, id, previewVersion.n, previewVersion.artifactId, 'primary')}
+                      alt={`${node.title} v${previewVersion.n}`}
+                      onLoad={() => setMediaLoadError('')}
+                      onError={() => setMediaLoadError('本地图像加载失败，请检查媒体产物完整性。')}
+                    />
+                  )}
                   <div className="multimodal-meta-row">
                     <span>{previewManifest.width} × {previewManifest.height}</span>
                     <span>{previewManifest.format.toUpperCase()} · {formatBytes(previewManifest.sizeBytes)}</span>
@@ -334,11 +366,22 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
 
           <div className="multimodal-section nodrag">
             <span className="multimodal-field-label">从上游视频抽帧</span>
-            {videoInputEdge ? (
+            {videoInputEdges.length > 1 ? (
+              <p className="canvas-node-hint multimodal-unbound-hint">
+                已连接 {videoInputEdges.length} 个上游视频节点，请仅保留 1 条视频输入后再抽帧。
+              </p>
+            ) : videoInputEdge ? (
               <>
                 <p className="canvas-node-hint">
                   上游：{videoInputEdge.sourceTitle}（{videoInputEdge.sourceVersion > 0 ? `已固定 v${videoInputEdge.sourceVersion}` : '未绑定版本'}）
                 </p>
+                {videoInputEdge.sourceVersion < 1 ? (
+                  <p className="canvas-node-hint multimodal-unbound-hint">
+                    {videoInputEdge.sourceOutputCount > 0
+                      ? `当前连线未绑定版本（上游已有 v${videoInputEdge.sourceOutputCount}），请点击连线固定版本后再抽帧。`
+                      : '上游视频节点尚未生成可用版本。'}
+                  </p>
+                ) : null}
                 <div className="multimodal-inline-row">
                   <select
                     aria-label="抽帧模式"
@@ -376,7 +419,7 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
                 <button
                   type="button"
                   className="multimodal-action-btn"
-                  disabled={opDisabled || videoInputEdge.sourceVersion < 1}
+                  disabled={opDisabled || videoInputEdges.length !== 1 || videoInputEdge.sourceVersion < 1}
                   onClick={() => void handleExtract()}
                 >
                   {busyOp === 'extract' ? '正在抽帧…' : '提取帧生成新版本'}

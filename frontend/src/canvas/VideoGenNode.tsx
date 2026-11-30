@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type {
@@ -27,7 +27,7 @@ import {
   selectLatestTaskForNode,
   useMediaTaskStore,
 } from '../stores/mediaTaskStore'
-import { edgeRoleLabel, nodeHandleLayoutKey, type CanvasFlowNode } from './flowModel'
+import { edgeRoleLabel, isMultimodalNodeType, nodeHandleLayoutKey, type CanvasFlowNode } from './flowModel'
 import { NodeCollapseControl, NodeResizeHandles, NodeSizeControl } from './NodeLayoutControls'
 import { useMeasuredNodeHandles } from './useMeasuredNodeHandles'
 
@@ -129,29 +129,44 @@ function parseVideoManifest(payload: string): VideoAssetManifestPayload | null {
   }
 }
 
+function isVersionedSourceType(type: Node['type']): boolean {
+  return type === 'script' || isMultimodalNodeType(type)
+}
+
+function scheduleFocus(callback: () => void): void {
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(callback)
+  } else {
+    window.setTimeout(callback, 0)
+  }
+}
+
 function resolveModelSpec(modelId: string, models: SeedanceModelSpec[]): SeedanceModelSpec {
   const catalog = models.length ? models : FALLBACK_SEEDANCE_MODELS
-  const found = catalog.find((item) => item.id === modelId)
+  const trimmed = modelId.trim()
+  const found = catalog.find((item) => item.id === trimmed)
   if (found) return found
-  if (modelId.startsWith('ep-')) {
+  if (trimmed.startsWith('ep-')) {
     const base = catalog.find((item) => item.id === 'doubao-seedance-2-5-260628') ?? FALLBACK_SEEDANCE_MODELS[2]
     return {
       ...base,
-      id: modelId,
-      displayName: `Ark 接入点 (${modelId})`,
+      id: trimmed,
+      displayName: `Ark 接入点 (${trimmed})`,
       isEndpoint: true,
     }
   }
   return catalog[0] ?? FALLBACK_SEEDANCE_MODELS[0]
 }
 
-function draftFromNode(node: Node, hasFrameConstraint: boolean): VideoGenDraft {
+function draftFromNode(node: Node, hasFrameConstraint: boolean, hasAnyImageSlot: boolean): VideoGenDraft {
   const vg = node.params?.videoGen
   const model = vg?.model?.trim() || FALLBACK_SEEDANCE_MODELS[0].id
   const resolution = vg?.resolution || VideoResolution.VideoResolution720p
   const aspectRatio = hasFrameConstraint
     ? VideoAspectRatio.VideoRatioAdaptive
-    : (vg?.aspectRatio || VideoAspectRatio.VideoRatio16x9)
+    : !hasAnyImageSlot && vg?.aspectRatio === VideoAspectRatio.VideoRatioAdaptive
+      ? VideoAspectRatio.VideoRatio16x9
+      : (vg?.aspectRatio || VideoAspectRatio.VideoRatio16x9)
   const durationSec = vg?.durationSec ? String(vg.durationSec) : '5'
   return {
     model,
@@ -165,10 +180,10 @@ function draftFromNode(node: Node, hasFrameConstraint: boolean): VideoGenDraft {
   }
 }
 
-function draftError(draft: VideoGenDraft, spec: SeedanceModelSpec): string {
+function draftError(draft: VideoGenDraft, spec: SeedanceModelSpec, catalog: SeedanceModelSpec[]): string {
   const trimmedModel = draft.model.trim()
   if (!trimmedModel) return '请选择或输入 Seedance 模型。'
-  if (!FALLBACK_SEEDANCE_MODELS.some((m) => m.id === trimmedModel) && !/^ep-[a-zA-Z0-9_-]{4,64}$/.test(trimmedModel)) {
+  if (!catalog.some((m) => m.id === trimmedModel) && !/^ep-[a-zA-Z0-9_-]{4,64}$/.test(trimmedModel)) {
     return '自定义接入点格式须为 ep-XXXX（至少 4 位字母/数字）。'
   }
   const dur = Number(draft.durationSec)
@@ -187,22 +202,38 @@ function draftError(draft: VideoGenDraft, spec: SeedanceModelSpec): string {
   return ''
 }
 
-function paramsFromDraft(draft: VideoGenDraft, hasFrameConstraint: boolean): NodeParams {
+function paramsFromDraft(draft: VideoGenDraft, hasFrameConstraint: boolean, hasAnyImageSlot: boolean): NodeParams {
   const dur = Number(draft.durationSec)
   const seedTrimmed = draft.seed.trim()
+  const resolvedRatio = hasFrameConstraint
+    ? VideoAspectRatio.VideoRatioAdaptive
+    : !hasAnyImageSlot && draft.aspectRatio === VideoAspectRatio.VideoRatioAdaptive
+      ? VideoAspectRatio.VideoRatio16x9
+      : draft.aspectRatio
   return {
     instruction: draft.instruction,
     videoGen: {
       provider: 'seedance',
       model: draft.model.trim(),
       resolution: draft.resolution,
-      aspectRatio: hasFrameConstraint ? VideoAspectRatio.VideoRatioAdaptive : draft.aspectRatio,
+      aspectRatio: resolvedRatio,
       durationSec: Number.isInteger(dur) ? dur : 5,
       seed: seedTrimmed !== '' ? Number(seedTrimmed) : undefined,
       generateAudio: draft.generateAudio,
       watermark: draft.watermark,
     },
   }
+}
+
+function needsConstraintParamSync(node: Node, hasFrameConstraint: boolean, hasAnyImageSlot: boolean): boolean {
+  const savedRatio = node.params?.videoGen?.aspectRatio
+  if (hasFrameConstraint && savedRatio && savedRatio !== VideoAspectRatio.VideoRatioAdaptive) {
+    return true
+  }
+  if (!hasAnyImageSlot && savedRatio === VideoAspectRatio.VideoRatioAdaptive) {
+    return true
+  }
+  return false
 }
 
 export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: NodeProps<CanvasFlowNode>) {
@@ -248,7 +279,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   const hasFrameConstraint = hasFirstFrame || hasLastFrame
   const hasAnyImageSlot = hasFrameConstraint || refImageCount > 0
 
-  const initialDraft = draftFromNode(node, hasFrameConstraint)
+  const initialDraft = draftFromNode(node, hasFrameConstraint, hasAnyImageSlot)
   const [draft, setDraft] = useState<VideoGenDraft>(initialDraft)
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [saveError, setSaveError] = useState('')
@@ -262,17 +293,21 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   const identity = useRef({ projectId, nodeId: node.id })
   const currentProjectId = useRef(projectId)
   const currentNodeId = useRef(node.id)
+  const nodeRef = useRef(node)
   const hasFrameConstraintRef = useRef(hasFrameConstraint)
+  const hasAnyImageSlotRef = useRef(hasAnyImageSlot)
   currentProjectId.current = projectId
   currentNodeId.current = node.id
+  nodeRef.current = node
   hasFrameConstraintRef.current = hasFrameConstraint
+  hasAnyImageSlotRef.current = hasAnyImageSlot
   const saveCallback = useRef(onUpdateNodeParams)
   saveCallback.current = onUpdateNodeParams
   const flushCallback = useRef<() => Promise<boolean>>(async () => true)
 
   const catalog = models.length ? models : FALLBACK_SEEDANCE_MODELS
   const activeSpec = resolveModelSpec(draft.model, catalog)
-  const validationError = draftError(draft, activeSpec)
+  const validationError = draftError(draft, activeSpec, catalog)
 
   const versions = node.assetVersions ?? []
   const latestVersion = versions[versions.length - 1]
@@ -289,10 +324,14 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   const [chainBusy, setChainBusy] = useState(false)
   const [createNextVideoGen, setCreateNextVideoGen] = useState(true)
   const [opError, setOpError] = useState('')
+  const [mediaLoadError, setMediaLoadError] = useState('')
+  const [mediaReloadNonce, setMediaReloadNonce] = useState(0)
   const [confirmPreview, setConfirmPreview] = useState<VideoGenPreview | null>(null)
   const [inlineAPIKey, setInlineAPIKey] = useState('')
   const [keyBusy, setKeyBusy] = useState(false)
   const [keyError, setKeyError] = useState('')
+  const previewTriggerRef = useRef<HTMLButtonElement>(null)
+  const confirmDialogRef = useRef<HTMLElement>(null)
 
   function clearSaveTimer() {
     if (saveTimer.current === null) return
@@ -308,7 +347,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
       }
       if (version !== editVersion.current) return
       const spec = resolveModelSpec(value.model, catalog)
-      const err = draftError(value, spec)
+      const err = draftError(value, spec, catalog)
       if (err) throw new Error(err)
       if (!saveCallback.current) return
       setSaveState('saving')
@@ -316,7 +355,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
       const synced = await saveCallback.current(
         node.id,
         node.title,
-        paramsFromDraft(value, hasFrameConstraintRef.current),
+        paramsFromDraft(value, hasFrameConstraintRef.current, hasAnyImageSlotRef.current),
         projectId,
       )
       if (version === editVersion.current && currentProjectId.current === projectId && currentNodeId.current === node.id) {
@@ -347,8 +386,20 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
       const version = editVersion.current
       const value = latestDraft.current
       const spec = resolveModelSpec(value.model, catalog)
-      const err = draftError(value, spec)
+      const err = draftError(value, spec, catalog)
       if (err) throw new Error(err)
+      await saveDraftVersion(version, value)
+    }
+    if (
+      savedVersion.current === editVersion.current
+      && needsConstraintParamSync(nodeRef.current, hasFrameConstraintRef.current, hasAnyImageSlotRef.current)
+    ) {
+      const value = latestDraft.current
+      const spec = resolveModelSpec(value.model, catalog)
+      const err = draftError(value, spec, catalog)
+      if (err) throw new Error(err)
+      const version = editVersion.current + 1
+      editVersion.current = version
       await saveDraftVersion(version, value)
     }
     return true
@@ -356,7 +407,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   flushCallback.current = flushSave
 
   useEffect(() => {
-    const next = draftFromNode(node, hasFrameConstraint)
+    const next = draftFromNode(node, hasFrameConstraint, hasAnyImageSlot)
     const identityChanged = identity.current.projectId !== projectId || identity.current.nodeId !== node.id
     if (identityChanged) {
       identity.current = { projectId, nodeId: node.id }
@@ -371,6 +422,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
       inFlight.current.clear()
       setConfirmPreview(null)
       setOpError('')
+      setMediaLoadError('')
       setSelectedVersionNum(latestVersion?.n ?? null)
       prevVersionCount.current = versions.length
       return
@@ -379,7 +431,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
       latestDraft.current = next
       setDraft(next)
     }
-  }, [projectId, node.id, node.params, hasFrameConstraint, saveState])
+  }, [projectId, node.id, node.params, hasFrameConstraint, hasAnyImageSlot, saveState])
 
   useEffect(() => {
     if (!onRegisterNodeDraftFlush || !projectId) return undefined
@@ -428,20 +480,69 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   }, [id, onGetNodeAssetVersion, projectId])
 
   useEffect(() => {
+    setMediaLoadError('')
+  }, [projectId, id, previewVersion?.n, previewVersion?.artifactId])
+
+  useEffect(() => {
     if (previewVersion) loadVersion(previewVersion)
   }, [previewVersion?.n, previewVersion?.artifactId, loadVersion])
 
-  useEffect(() => {
-    if (!confirmPreview) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !startBusy) {
-        event.preventDefault()
-        setConfirmPreview(null)
-      }
+  const closeConfirmDialog = useCallback((restoreFocus = true) => {
+    if (startBusy) return
+    setConfirmPreview(null)
+    if (restoreFocus) {
+      scheduleFocus(() => previewTriggerRef.current?.focus())
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [confirmPreview, startBusy])
+  }, [startBusy])
+
+  const confirmOpen = Boolean(confirmPreview)
+  const confirmCredentialConfigured = Boolean(confirmPreview?.credentialConfigured)
+
+  useEffect(() => {
+    if (!confirmOpen) return
+    const dialog = confirmDialogRef.current
+    if (!dialog) return
+    scheduleFocus(() => {
+      if (!confirmCredentialConfigured) {
+        const input = dialog.querySelector<HTMLInputElement>('input[type="password"]')
+        if (input && !input.disabled) {
+          input.focus()
+          return
+        }
+      }
+      const confirmBtn = dialog.querySelector<HTMLButtonElement>('.agent-run-input-confirm:not(:disabled)')
+      if (confirmBtn) {
+        confirmBtn.focus()
+        return
+      }
+      const fallback = dialog.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])')
+      fallback?.focus()
+    })
+  }, [confirmOpen, confirmCredentialConfigured])
+
+  function handleConfirmDialogKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeConfirmDialog(true)
+      return
+    }
+    if (event.key !== 'Tab') return
+    const focusable = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+    if (!focusable.length) {
+      event.preventDefault()
+      return
+    }
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
 
   function updateDraft(patch: Partial<VideoGenDraft>, immediate = false) {
     const next = { ...latestDraft.current, ...patch }
@@ -454,7 +555,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
     clearSaveTimer()
     if (composing.current) return
     const nextSpec = resolveModelSpec(next.model, catalog)
-    if (draftError(next, nextSpec)) return
+    if (draftError(next, nextSpec, catalog)) return
     if (immediate) {
       void saveDraftVersion(version, next).catch(() => undefined)
     } else {
@@ -466,6 +567,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   }
 
   const activeTask = isMediaTaskActiveStatus(latestTask?.status) ? latestTask : undefined
+  const nodeBusyLocked = runningLocked || Boolean(activeTask)
   const editingDisabled = runningLocked || node.locked || paramsEditingDisabled || Boolean(activeTask)
   const previewDisabled = editingDisabled || previewBusy || startBusy || Boolean(validationError)
 
@@ -567,11 +669,15 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
         projectId,
         nodeId: id,
       })
+      if (currentProjectId.current !== projectId || currentNodeId.current !== id) return
       useMediaTaskStore.getState().upsertTask(task)
       setConfirmPreview(null)
+      scheduleFocus(() => previewTriggerRef.current?.focus())
     } catch (failure) {
+      if (currentProjectId.current !== projectId || currentNodeId.current !== id) return
       setOpError(messageOf(failure))
       setConfirmPreview(null)
+      scheduleFocus(() => previewTriggerRef.current?.focus())
     } finally {
       setStartBusy(false)
     }
@@ -583,8 +689,10 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
     setOpError('')
     try {
       const updated = await mediaGenAPI.cancelVideoTask(activeTask.id, projectId)
+      if (currentProjectId.current !== projectId || currentNodeId.current !== id) return
       useMediaTaskStore.getState().upsertTask(updated)
     } catch (failure) {
+      if (currentProjectId.current !== projectId || currentNodeId.current !== id) return
       setOpError(`取消失败：${messageOf(failure)}`)
     } finally {
       setCancelBusy(false)
@@ -592,7 +700,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   }
 
   async function handleChainTailFrame() {
-    if (!previewVersion || chainBusy || runningLocked || mutationsDisabled || !projectId) return
+    if (!previewVersion || chainBusy || nodeBusyLocked || mutationsDisabled || !projectId) return
     setChainBusy(true)
     setOpError('')
     try {
@@ -634,16 +742,16 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
   return (
     <>
       <NodeResizeHandles nodeId={id} visible={selected && !node.collapsed} disabled={mutationsDisabled} />
-      <article className={`canvas-node video-gen-node${pathHighlighted ? ' is-path' : ''}${runningLocked || activeTask ? ' is-running-locked' : ''}${node.locked ? ' is-content-locked' : ''}${node.stale ? ' is-stale' : ''}${node.collapsed ? ' is-collapsed' : ''}`}>
+      <article className={`canvas-node video-gen-node${pathHighlighted ? ' is-path' : ''}${nodeBusyLocked ? ' is-running-locked' : ''}${node.locked ? ' is-content-locked' : ''}${node.stale ? ' is-stale' : ''}${node.collapsed ? ' is-collapsed' : ''}`}>
         {TARGET_SLOT_HANDLES.map((slot) => (
           <Handle
             key={slot.id}
             id={slot.id}
             type="target"
             position={Position.Left}
-            isConnectable={!runningLocked}
+            isConnectable={!nodeBusyLocked}
             isConnectableStart={false}
-            isConnectableEnd={!runningLocked}
+            isConnectableEnd={!nodeBusyLocked}
             aria-label={`连接到 ${node.title} ${slot.label}槽位`}
             data-slot-role={slot.role}
             className={`node-input-handle video-gen-slot-handle ${slot.className}`}
@@ -662,17 +770,27 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
           <div className="video-gen-slot-rail" aria-label="输入槽位状态">
             {TARGET_SLOT_HANDLES.map((slot) => {
               const matched = incomingSlotEdges.filter((edge) => edge.edgeRole === slot.role)
+              const hasUnbound = matched.some((edge) => isVersionedSourceType(edge.sourceType) && edge.sourceVersion < 1)
               const boundText = matched.length === 0
                 ? '未连'
-                : matched.map((edge) => `${edge.sourceTitle}${edge.sourceVersion > 0 ? ` v${edge.sourceVersion}` : ''}`).join('、')
+                : matched.map((edge) => (
+                  isVersionedSourceType(edge.sourceType) && edge.sourceVersion < 1
+                    ? `${edge.sourceTitle} (未绑定版本)`
+                    : `${edge.sourceTitle}${edge.sourceVersion > 0 ? ` v${edge.sourceVersion}` : ''}`
+                )).join('、')
               return (
-                <div className={`video-gen-slot-pill${matched.length ? ' is-connected' : ''}`} key={slot.id}>
+                <div className={`video-gen-slot-pill${matched.length ? (hasUnbound ? ' is-unbound' : ' is-connected') : ''}`} key={slot.id}>
                   <span>{slot.label}</span>
                   <small title={boundText}>{boundText}</small>
                 </div>
               )
             })}
           </div>
+          {incomingSlotEdges.some((edge) => isVersionedSourceType(edge.sourceType) && edge.sourceVersion < 1) ? (
+            <p className="canvas-node-hint multimodal-unbound-hint">
+              存在未绑定版本的输入边，请点击画布连线固定版本后再生成。
+            </p>
+          ) : null}
 
           <div className="multimodal-section nodrag">
             <div className="multimodal-inline-row">
@@ -834,6 +952,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
 
           <div className="video-gen-actions nodrag">
             <button
+              ref={previewTriggerRef}
               type="button"
               className="multimodal-action-btn"
               disabled={previewDisabled}
@@ -889,18 +1008,42 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
                 </div>
               ) : null}
 
+              {previewRead?.status === 'ready' && !previewManifest ? (
+                <div className="multimodal-inline-error" role="alert">
+                  <span>视频清单格式无效，无法预览。</span>
+                </div>
+              ) : null}
+
               {previewManifest ? (
                 <>
-                  <video
-                    key={`${id}:${previewVersion.n}:${previewVersion.artifactId}`}
-                    className="video-gen-player"
-                    controls
-                    preload="metadata"
-                    poster={previewManifest.firstFrameThumbArtifactId
-                      ? buildNodeMediaUrl(projectId, id, previewVersion.n, previewVersion.artifactId, 'first_thumb')
-                      : undefined}
-                    src={buildNodeMediaUrl(projectId, id, previewVersion.n, previewVersion.artifactId, 'primary')}
-                  />
+                  {mediaLoadError ? (
+                    <div className="multimodal-inline-error" role="alert">
+                      <span>{mediaLoadError}</span>
+                      <button
+                        type="button"
+                        className="multimodal-mini-btn"
+                        onClick={() => {
+                          setMediaLoadError('')
+                          setMediaReloadNonce((value) => value + 1)
+                        }}
+                      >
+                        重试加载
+                      </button>
+                    </div>
+                  ) : (
+                    <video
+                      key={`${id}:${previewVersion.n}:${previewVersion.artifactId}:${mediaReloadNonce}`}
+                      className="video-gen-player"
+                      controls
+                      preload="metadata"
+                      poster={previewManifest.firstFrameThumbArtifactId
+                        ? buildNodeMediaUrl(projectId, id, previewVersion.n, previewVersion.artifactId, 'first_thumb')
+                        : undefined}
+                      src={buildNodeMediaUrl(projectId, id, previewVersion.n, previewVersion.artifactId, 'primary')}
+                      onLoadedMetadata={() => setMediaLoadError('')}
+                      onError={() => setMediaLoadError('本地视频流加载失败，请检查媒体产物完整性。')}
+                    />
+                  )}
                   <div className="multimodal-meta-row">
                     <span>
                       {previewManifest.stream?.video?.width ?? 0} × {previewManifest.stream?.video?.height ?? 0}
@@ -918,7 +1061,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
                   <input
                     type="checkbox"
                     checked={createNextVideoGen}
-                    disabled={chainBusy || runningLocked || mutationsDisabled}
+                    disabled={chainBusy || nodeBusyLocked || mutationsDisabled}
                     onChange={(event) => setCreateNextVideoGen(event.currentTarget.checked)}
                   />
                   <span>同时创建下一镜</span>
@@ -926,7 +1069,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
                 <button
                   type="button"
                   className="multimodal-mini-btn"
-                  disabled={chainBusy || runningLocked || mutationsDisabled}
+                  disabled={chainBusy || nodeBusyLocked || mutationsDisabled}
                   onClick={() => void handleChainTailFrame()}
                 >
                   {chainBusy ? '正在提取尾帧…' : '提取尾帧接续下一镜'}
@@ -940,8 +1083,8 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
           id="video_gen-output"
           type="source"
           position={Position.Right}
-          isConnectable={!runningLocked}
-          isConnectableStart={!runningLocked}
+          isConnectable={!nodeBusyLocked}
+          isConnectableStart={!nodeBusyLocked}
           isConnectableEnd={false}
           aria-label={`${node.title} 输出端口`}
           className="node-output-handle"
@@ -953,14 +1096,16 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
           className="video-gen-confirm-backdrop"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !startBusy) setConfirmPreview(null)
+            if (event.target === event.currentTarget && !startBusy) closeConfirmDialog(true)
           }}
         >
           <section
+            ref={confirmDialogRef}
             className="video-gen-confirm-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby={`video-gen-confirm-title-${id}`}
+            onKeyDown={handleConfirmDialogKeyDown}
           >
             <header className="video-gen-confirm-head">
               <div>
@@ -972,7 +1117,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
                 className="agent-run-input-close"
                 disabled={startBusy}
                 aria-label="关闭确认窗口"
-                onClick={() => setConfirmPreview(null)}
+                onClick={() => closeConfirmDialog(true)}
               >
                 ×
               </button>
@@ -1035,7 +1180,7 @@ export const VideoGenNode = memo(function VideoGenNode({ id, data, selected }: N
                 type="button"
                 className="agent-run-input-cancel"
                 disabled={startBusy}
-                onClick={() => setConfirmPreview(null)}
+                onClick={() => closeConfirmDialog(true)}
               >
                 取消
               </button>

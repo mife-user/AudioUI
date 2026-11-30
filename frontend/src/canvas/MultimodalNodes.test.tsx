@@ -289,6 +289,30 @@ describe('ImageNode', () => {
       '提取视频帧',
     )
   })
+
+  it('shows binding guidance when upstream video edge has unbound sourceVersion', () => {
+    const graphApi = makeGraphAPI()
+    const mediaGenAPI = makeMediaGenAPI()
+    const imageNode = makeNode('n_image', NodeType.NodeTypeImage, { title: '分镜图像' })
+    const data = makeBaseData(imageNode, graphApi, mediaGenAPI, {
+      hasInputs: true,
+      incomingSlotEdges: [
+        {
+          edgeId: 'e_vid_img_unbound',
+          sourceNodeId: 'n_upstream_video',
+          sourceTitle: '上一段视频',
+          sourceType: NodeType.NodeTypeVideoGen,
+          edgeRole: EdgeRole.EdgeRoleDefault,
+          sourceVersion: 0,
+          sourceOutputCount: 2,
+        },
+      ],
+    })
+
+    renderInFlow(<ImageNode {...makeFlowNodeProps(NodeType.NodeTypeImage, imageNode, data)} />)
+    expect(screen.getByText('当前连线未绑定版本（上游已有 v2），请点击连线固定版本后再抽帧。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '提取帧生成新版本' })).toBeDisabled()
+  })
 })
 
 describe('VideoGenNode', () => {
@@ -462,6 +486,102 @@ describe('VideoGenNode', () => {
     fireEvent.click(screen.getByRole('button', { name: '预览参数并生成视频' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('缺少提示词或首帧')
     expect(mediaGenAPI.startVideoGen).not.toHaveBeenCalled()
+  })
+
+  it('persists adaptive aspectRatio before preview when first_frame is newly connected', async () => {
+    const graphApi = makeGraphAPI()
+    const mediaGenAPI = makeMediaGenAPI()
+    const onUpdateNodeParams = vi.fn().mockResolvedValue(true)
+    const videoNode = makeNode('n_video_gen', NodeType.NodeTypeVideoGen, {
+      title: '后连首帧',
+      params: {
+        instruction: '镜头推进',
+        videoGen: {
+          model: 'doubao-seedance-1-5-pro-251215',
+          resolution: VideoResolution.VideoResolution720p,
+          aspectRatio: VideoAspectRatio.VideoRatio16x9,
+          durationSec: 5,
+        },
+      },
+    })
+
+    const data = makeBaseData(videoNode, graphApi, mediaGenAPI, {
+      hasInputs: true,
+      onUpdateNodeParams,
+      incomingSlotEdges: [
+        {
+          edgeId: 'e_ff',
+          sourceNodeId: 'n_image',
+          sourceTitle: '首帧图',
+          sourceType: NodeType.NodeTypeImage,
+          edgeRole: EdgeRole.EdgeRoleFirstFrame,
+          sourceVersion: 1,
+          sourceOutputCount: 1,
+        },
+      ],
+    })
+
+    renderInFlow(<VideoGenNode {...makeFlowNodeProps(NodeType.NodeTypeVideoGen, videoNode, data)} />)
+    fireEvent.click(screen.getByRole('button', { name: '预览参数并生成视频' }))
+
+    await waitFor(() => expect(mediaGenAPI.previewVideoGen).toHaveBeenCalledTimes(1))
+    expect(onUpdateNodeParams).toHaveBeenCalledWith(
+      'n_video_gen',
+      '后连首帧',
+      expect.objectContaining({
+        videoGen: expect.objectContaining({
+          aspectRatio: VideoAspectRatio.VideoRatioAdaptive,
+        }),
+      }),
+      'p_test',
+    )
+  })
+
+  it('reverts adaptive aspectRatio to 16:9 when image slots are disconnected and restores focus on Escape', async () => {
+    const graphApi = makeGraphAPI()
+    const mediaGenAPI = makeMediaGenAPI()
+    const onUpdateNodeParams = vi.fn().mockResolvedValue(true)
+    const videoNode = makeNode('n_video_gen', NodeType.NodeTypeVideoGen, {
+      title: '断开首帧转纯文生',
+      params: {
+        instruction: '城市航拍',
+        videoGen: {
+          model: 'doubao-seedance-1-5-pro-251215',
+          resolution: VideoResolution.VideoResolution720p,
+          aspectRatio: VideoAspectRatio.VideoRatioAdaptive,
+          durationSec: 5,
+        },
+      },
+    })
+
+    const data = makeBaseData(videoNode, graphApi, mediaGenAPI, {
+      hasInputs: false,
+      onUpdateNodeParams,
+      incomingSlotEdges: [],
+    })
+
+    renderInFlow(<VideoGenNode {...makeFlowNodeProps(NodeType.NodeTypeVideoGen, videoNode, data)} />)
+    const ratioSelect = screen.getByLabelText('视频宽高比') as HTMLSelectElement
+    expect(ratioSelect.value).toBe(VideoAspectRatio.VideoRatio16x9)
+
+    const trigger = screen.getByRole('button', { name: '预览参数并生成视频' })
+    fireEvent.click(trigger)
+
+    const dialog = await screen.findByRole('dialog', { name: '确认提交视频生成参数' })
+    expect(onUpdateNodeParams).toHaveBeenCalledWith(
+      'n_video_gen',
+      '断开首帧转纯文生',
+      expect.objectContaining({
+        videoGen: expect.objectContaining({
+          aspectRatio: VideoAspectRatio.VideoRatio16x9,
+        }),
+      }),
+      'p_test',
+    )
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '确认提交视频生成参数' })).not.toBeInTheDocument())
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 })
 

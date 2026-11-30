@@ -3022,8 +3022,17 @@
 .multimodal-input:focus,
 .multimodal-select:focus,
 .multimodal-textarea:focus {
-  outline: none;
   border-color: var(--accent);
+}
+
+.multimodal-input:focus-visible,
+.multimodal-select:focus-visible,
+.multimodal-textarea:focus-visible,
+.multimodal-mini-btn:focus-visible,
+.multimodal-action-btn:focus-visible,
+.multimodal-version-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .multimodal-mini-btn,
@@ -3127,6 +3136,16 @@
   color: var(--text);
 }
 
+.video-gen-slot-pill.is-unbound {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.multimodal-unbound-hint {
+  color: var(--warn);
+}
+
 .video-gen-advanced {
   border-top: 1px solid var(--border);
   padding-top: 6px;
@@ -3173,7 +3192,8 @@
 }
 
 .video-gen-task-status.is-running,
-.video-gen-task-status.is-submitted,
+.video-gen-task-status.is-submitting,
+.video-gen-task-status.is-verifying,
 .video-gen-task-status.is-downloading,
 .video-gen-task-status.is-queued {
   border-color: var(--accent);
@@ -3187,6 +3207,7 @@
   color: var(--danger);
 }
 
+.video-gen-task-status.is-canceled,
 .video-gen-task-status.is-cancelled {
   border-color: var(--warn);
   background: var(--warn-soft);
@@ -3250,8 +3271,15 @@
 
 .video-gen-confirm-head {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.video-gen-confirm-head h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.3;
 }
 
 .video-gen-confirm-head strong {
@@ -3264,6 +3292,7 @@
 }
 
 .video-gen-confirm-notice {
+  margin: 0;
   border: 1px solid var(--warn);
   background: var(--warn-soft);
   color: var(--warn);
@@ -3274,16 +3303,33 @@
 }
 
 .video-gen-confirm-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  margin: 0;
+  display: grid;
+  gap: 6px;
   font-size: 12px;
   font-family: var(--mono);
   color: var(--text-dim);
-  padding: 8px;
+  padding: 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
+}
+
+.video-gen-confirm-summary > div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.video-gen-confirm-summary dt {
+  color: var(--muted);
+}
+
+.video-gen-confirm-summary dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .video-gen-confirm-prompt {
@@ -3292,7 +3338,7 @@
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--panel-2);
   max-height: 140px;
   overflow-y: auto;
   white-space: pre-wrap;
@@ -3300,16 +3346,37 @@
 
 .video-gen-confirm-slots {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
   font-size: 12px;
 }
 
-.video-gen-confirm-slots span {
+.video-gen-confirm-slots ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.video-gen-confirm-slots li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 2px 8px;
+  padding: 3px 8px;
   background: var(--panel-2);
+}
+
+.video-gen-confirm-slots li > span {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.video-gen-confirm-slots li > small {
+  color: var(--text-dim);
 }
 
 .video-gen-confirm-secret {

@@ -214,6 +214,14 @@ func TestNodeMediaMiddlewareRangeAndIsolation(t *testing.T) {
 				Size:     entity.DefaultNodeSize(valueobject.NodeTypeVideoGen),
 				Rounds:   []entity.Round{},
 			},
+			{
+				ID:       "n_prompt",
+				Type:     valueobject.NodeTypePrompt,
+				Title:    "Prompt",
+				Position: entity.Position{X: 20, Y: 300},
+				Size:     entity.DefaultNodeSize(valueobject.NodeTypePrompt),
+				Rounds:   []entity.Round{},
+			},
 		},
 		Edges: []entity.Edge{},
 	}
@@ -371,5 +379,11 @@ func TestNodeMediaMiddlewareRangeAndIsolation(t *testing.T) {
 	mw.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, NodeMediaHTTPPath+"?projectId="+project.ID+"&nodeId=n_vid&version=2", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing version status = %d, want 404", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	mw.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, NodeMediaHTTPPath+"?projectId="+project.ID+"&nodeId=n_prompt&version=1", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-multimodal node status = %d, want 400", rec.Code)
 	}
 }

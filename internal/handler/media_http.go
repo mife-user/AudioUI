@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"audio-ui/internal/domain/port"
 	"audio-ui/internal/service/mediagen"
+	projectsvc "audio-ui/internal/service/project"
 )
 
 // NodeMediaHTTPPath is the local Wails asset middleware endpoint serving
@@ -61,6 +63,9 @@ func NewNodeMediaMiddleware(resolve func() *mediagen.Service) func(http.Handler)
 
 			artifact, blobPath, err := svc.ResolveNodeVersionMedia(r.Context(), projectID, nodeID, version, assetTarget, expectedManifest)
 			if err != nil {
+				if r.Context().Err() != nil {
+					return
+				}
 				http.Error(w, err.Error(), mapMediaHTTPStatus(err))
 				return
 			}
@@ -90,14 +95,19 @@ func NewNodeMediaMiddleware(resolve func() *mediagen.Service) func(http.Handler)
 
 func mapMediaHTTPStatus(err error) int {
 	switch {
-	case errors.Is(err, port.ErrInvalidInput):
+	case errors.Is(err, port.ErrInvalidInput),
+		errors.Is(err, port.ErrNodeKindMismatch):
 		return http.StatusBadRequest
-	case errors.Is(err, port.ErrProjectChanged):
+	case errors.Is(err, port.ErrProjectChanged),
+		errors.Is(err, projectsvc.ErrNoActiveProject):
 		return http.StatusConflict
 	case errors.Is(err, port.ErrNodeNotFound),
 		errors.Is(err, port.ErrSourceVersionNotFound),
 		errors.Is(err, port.ErrArtifactNotFound):
 		return http.StatusNotFound
+	case errors.Is(err, context.Canceled),
+		errors.Is(err, context.DeadlineExceeded):
+		return http.StatusRequestTimeout
 	default:
 		return http.StatusInternalServerError
 	}

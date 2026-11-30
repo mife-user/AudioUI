@@ -35,6 +35,42 @@ export function isMediaTaskTerminalStatus(status: MediaTaskStatus | string | und
     || status === MediaTaskStatus.MediaTaskCanceled
 }
 
+function mediaTaskStatusRank(status: MediaTaskStatus | string | undefined): number {
+  switch (status) {
+    case MediaTaskStatus.MediaTaskSubmitting: return 1
+    case MediaTaskStatus.MediaTaskQueued: return 2
+    case MediaTaskStatus.MediaTaskRunning: return 3
+    case MediaTaskStatus.MediaTaskDownloading: return 4
+    case MediaTaskStatus.MediaTaskVerifying: return 5
+    case MediaTaskStatus.MediaTaskSucceeded:
+    case MediaTaskStatus.MediaTaskFailed:
+    case MediaTaskStatus.MediaTaskCanceled:
+      return 10
+    default: return 0
+  }
+}
+
+function shouldKeepExistingTask(
+  existing: MediaTaskSummary | undefined,
+  incomingStatus: MediaTaskStatus | string | undefined,
+  incomingUpdatedAt?: string,
+): boolean {
+  if (!existing) return false
+  if (isMediaTaskTerminalStatus(existing.status) && !isMediaTaskTerminalStatus(incomingStatus)) {
+    return true
+  }
+  const existingTime = existing.updatedAt || existing.createdAt || ''
+  const nextTime = incomingUpdatedAt || ''
+  if (existingTime && nextTime) {
+    if (nextTime < existingTime) return true
+    if (nextTime === existingTime && mediaTaskStatusRank(incomingStatus) < mediaTaskStatusRank(existing.status)) {
+      return true
+    }
+    return false
+  }
+  return mediaTaskStatusRank(incomingStatus) < mediaTaskStatusRank(existing.status)
+}
+
 export function selectHasActiveMediaTask(state: MediaTaskStoreState): boolean {
   return Object.values(state.tasksById).some((task) => isMediaTaskActiveStatus(task.status))
 }
@@ -76,8 +112,8 @@ export const useMediaTaskStore = create<MediaTaskStoreState>((set) => ({
     for (const task of tasks) {
       if (projectId && task.projectId !== projectId) continue
       const existing = current.projectId === projectId ? current.tasksById[task.id] : undefined
-      if (existing && isMediaTaskTerminalStatus(existing.status) && !isMediaTaskTerminalStatus(task.status)) {
-        nextTasks[task.id] = existing
+      if (shouldKeepExistingTask(existing, task.status, task.updatedAt || task.createdAt)) {
+        nextTasks[task.id] = existing!
       } else {
         nextTasks[task.id] = task
       }
@@ -96,21 +132,24 @@ export const useMediaTaskStore = create<MediaTaskStoreState>((set) => ({
     }
   }),
   upsertTask: (task) => set((current) => {
+    if (current.projectId && current.projectId !== task.projectId) {
+      return current
+    }
     const base = current.projectId === task.projectId ? current.tasksById : {}
     const existing = base[task.id]
-    if (existing && isMediaTaskTerminalStatus(existing.status) && !isMediaTaskTerminalStatus(task.status)) {
+    if (shouldKeepExistingTask(existing, task.status, task.updatedAt || task.createdAt)) {
       return current
     }
     return {
       ...current,
-      projectId: task.projectId,
+      projectId: current.projectId ?? task.projectId,
       tasksById: { ...base, [task.id]: task },
     }
   }),
   applyTaskEvent: (event) => set((current) => {
     if (current.projectId && current.projectId !== event.projectId) return current
     const existing = current.tasksById[event.taskId]
-    if (existing && isMediaTaskTerminalStatus(existing.status) && !isMediaTaskTerminalStatus(event.status)) {
+    if (shouldKeepExistingTask(existing, event.status, event.updatedAt)) {
       return current
     }
     const next: MediaTaskSummary = existing
