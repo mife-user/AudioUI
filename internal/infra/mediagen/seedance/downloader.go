@@ -77,22 +77,61 @@ func (d *Downloader) Download(ctx context.Context, rawURL string, writeFn func(i
 	}
 	resp, err := d.httpClient.Do(req)
 	if err != nil {
+		if ctx.Err() == nil {
+			return fmt.Errorf("%w: %w: %v", port.ErrVideoDownloadFailed, port.ErrVideoTransient, err)
+		}
 		return fmt.Errorf("%w: %v", port.ErrVideoDownloadFailed, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if isTransientHTTPStatus(resp.StatusCode) {
+			return fmt.Errorf("%w: %w: http %d", port.ErrVideoDownloadFailed, port.ErrVideoTransient, resp.StatusCode)
+		}
 		return fmt.Errorf("%w: http %d", port.ErrVideoDownloadFailed, resp.StatusCode)
 	}
 	if resp.ContentLength > d.maxBytes {
 		return fmt.Errorf("%w: content length %d exceeds %d", port.ErrMediaTooLarge, resp.ContentLength, d.maxBytes)
 	}
 
-	limited := io.LimitReader(resp.Body, d.maxBytes+1)
-	if err := writeFn(limited); err != nil {
+	bounded := &maxBytesReader{
+		reader:   resp.Body,
+		maxBytes: d.maxBytes,
+	}
+	if err := writeFn(bounded); err != nil {
 		return err
 	}
 	return nil
+}
+
+type maxBytesReader struct {
+	reader   io.Reader
+	maxBytes int64
+	read     int64
+}
+
+func (m *maxBytesReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	remaining := m.maxBytes - m.read
+	if remaining <= 0 {
+		var probe [1]byte
+		n, err := m.reader.Read(probe[:])
+		if n > 0 {
+			return 0, fmt.Errorf("%w: downloaded stream exceeds %d bytes", port.ErrMediaTooLarge, m.maxBytes)
+		}
+		if err != nil {
+			return 0, err
+		}
+		return 0, nil
+	}
+	if int64(len(p)) > remaining {
+		p = p[:remaining]
+	}
+	n, err := m.reader.Read(p)
+	m.read += int64(n)
+	return n, err
 }
 
 func validateDownloadURL(u *url.URL, allowInsecureHTTP bool) error {

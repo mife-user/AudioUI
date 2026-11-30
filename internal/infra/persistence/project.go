@@ -328,6 +328,18 @@ func validateProject(project entity.Project) error {
 		if node.Params.CandidateCount < 0 {
 			return fmt.Errorf("%w: node %s candidateCount is negative", ErrInvalidProject, node.ID)
 		}
+		if node.Params.VideoGen != nil {
+			vg := node.Params.VideoGen
+			if err := valueobject.ValidateVideoGenParams(vg.Provider, vg.Model, vg.Resolution, vg.AspectRatio, vg.DurationSec, vg.Seed); err != nil {
+				return fmt.Errorf("%w: node %s videoGen params: %v", ErrInvalidProject, node.ID, err)
+			}
+		}
+		if node.Params.Image != nil {
+			img := node.Params.Image
+			if err := valueobject.ValidateImageNodeParams(img.Mode, img.ExtractMode, img.AtMs, img.Format); err != nil {
+				return fmt.Errorf("%w: node %s image params: %v", ErrInvalidProject, node.ID, err)
+			}
+		}
 		for _, round := range node.Rounds {
 			if round.N <= 0 {
 				return fmt.Errorf("%w: node %s round number must be positive", ErrInvalidProject, node.ID)

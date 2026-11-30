@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -301,17 +303,21 @@ func (m *memSecrets) ProviderStatus(_ context.Context, p string) (valueobject.Pr
 }
 
 type fakeVideoProvider struct {
-	mu         sync.Mutex
-	submits    []port.VideoGenRequest
-	pollScript map[string][]port.ProviderTaskStatus
-	pollCount  map[string]int
-	canceled   []string
-	nextSeq    int
+	mu            sync.Mutex
+	submits       []port.VideoGenRequest
+	submitGate    chan struct{}
+	submitEntered chan struct{}
+	pollScript    map[string][]port.ProviderTaskStatus
+	pollErrs      map[string][]error
+	pollCount     map[string]int
+	canceled      []string
+	nextSeq       int
 }
 
 func newFakeVideoProvider() *fakeVideoProvider {
 	return &fakeVideoProvider{
 		pollScript: make(map[string][]port.ProviderTaskStatus),
+		pollErrs:   make(map[string][]error),
 		pollCount:  make(map[string]int),
 	}
 }
@@ -323,6 +329,17 @@ func (f *fakeVideoProvider) Capabilities(model string) (valueobject.VideoProvide
 }
 
 func (f *fakeVideoProvider) Submit(_ context.Context, req port.VideoGenRequest) (port.ProviderTaskHandle, error) {
+	f.mu.Lock()
+	entered := f.submitEntered
+	gate := f.submitGate
+	f.mu.Unlock()
+	if entered != nil {
+		close(entered)
+	}
+	if gate != nil {
+		<-gate
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.submits = append(f.submits, req)
@@ -336,6 +353,9 @@ func (f *fakeVideoProvider) Poll(_ context.Context, providerTaskID string) (port
 	defer f.mu.Unlock()
 	idx := f.pollCount[providerTaskID]
 	f.pollCount[providerTaskID] = idx + 1
+	if errs := f.pollErrs[providerTaskID]; idx < len(errs) && errs[idx] != nil {
+		return port.ProviderTaskStatus{}, errs[idx]
+	}
 	script := f.pollScript[providerTaskID]
 	if len(script) == 0 {
 		return port.ProviderTaskStatus{
@@ -757,5 +777,131 @@ func TestImportLocalImageAndCancelTask(t *testing.T) {
 	}
 	if len(provider.canceled) != 1 || provider.canceled[0] != "cgt-fake-1" {
 		t.Fatalf("provider.canceled = %v", provider.canceled)
+	}
+}
+
+func TestTransientPollRetryConcurrentCancelAndFrameChainCASOwnership(t *testing.T) {
+	ctx := context.Background()
+	svc, wfSvc, _, provider, _, _, _, p0 := setupTestMediaGen(t)
+
+	// 1. Two consecutive transient poll errors recover and succeed on the third poll.
+	p1, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: p0.ID,
+		Type:      valueobject.NodeTypeVideoGen,
+		Title:     "瞬时重试验收",
+		Position:  entity.Position{X: 100, Y: 100},
+		Params:    entity.NodeParams{Instruction: "雨夜街景"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vid1 := p1.Nodes[len(p1.Nodes)-1].ID
+	provider.mu.Lock()
+	provider.pollErrs["cgt-fake-1"] = []error{
+		fmt.Errorf("%w: %w: 502", port.ErrVideoPollFailed, port.ErrVideoTransient),
+		fmt.Errorf("%w: %w: 429", port.ErrVideoPollFailed, port.ErrVideoTransient),
+	}
+	provider.pollScript["cgt-fake-1"] = []port.ProviderTaskStatus{
+		{}, {}, {ProviderTaskID: "cgt-fake-1", Status: valueobject.MediaTaskSucceeded, VideoURL: "https://cdn.fake.local/retried.mp4"},
+	}
+	provider.mu.Unlock()
+
+	t1, err := svc.StartVideoGen(ctx, p0.ID, vid1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done1 := waitForTaskTerminal(t, svc, p0.ID, t1.ID)
+	if done1.Status != valueobject.MediaTaskSucceeded || done1.AssetVersion != 1 {
+		t.Fatalf("expected task to succeed after transient poll errors, got %+v", done1)
+	}
+
+	// 2. ChainTailFrameToVideoGen attributes extracted image CAS & manifest to the new image node.
+	chainRes, err := svc.ChainTailFrameToVideoGen(ctx, ChainTailFrameInput{
+		ProjectID:   p0.ID,
+		VideoNodeID: vid1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artStore, err := svc.opts.Artifacts.ForProject(ctx, p0.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestArt, rawManifest, err := artStore.Get(ctx, chainRes.ImageNode.AssetVersions[0].ArtifactID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifestArt.NodeID != chainRes.ImageNode.ID {
+		t.Fatalf("manifest artifact NodeID = %q, want image node %q", manifestArt.NodeID, chainRes.ImageNode.ID)
+	}
+	var imgManifest valueobject.ImageAssetManifest
+	if err := json.Unmarshal(rawManifest, &imgManifest); err != nil {
+		t.Fatal(err)
+	}
+	mediaStore, err := svc.opts.MediaArtifacts.ForProject(ctx, p0.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaArt, err := mediaStore.Stat(ctx, imgManifest.MediaArtifactID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mediaArt.NodeID != chainRes.ImageNode.ID {
+		t.Fatalf("media artifact NodeID = %q, want image node %q", mediaArt.NodeID, chainRes.ImageNode.ID)
+	}
+
+	// 3. CancelVideoTask during in-flight Submit waits for worker exit, preserves ProviderTaskID, and calls provider.Cancel.
+	p2, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: p0.ID,
+		Type:      valueobject.NodeTypeVideoGen,
+		Title:     "提交中取消",
+		Position:  entity.Position{X: 360, Y: 100},
+		Params:    entity.NodeParams{Instruction: "海边日落"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vid2 := p2.Nodes[len(p2.Nodes)-1].ID
+
+	entered := make(chan struct{})
+	gate := make(chan struct{})
+	provider.mu.Lock()
+	provider.submitEntered = entered
+	provider.submitGate = gate
+	provider.mu.Unlock()
+
+	t2, err := svc.StartVideoGen(ctx, p0.ID, vid2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+
+	cancelErrCh := make(chan error, 1)
+	canceledTaskCh := make(chan entity.MediaTask, 1)
+	go func() {
+		canceled, cErr := svc.CancelVideoTask(ctx, p0.ID, t2.ID)
+		cancelErrCh <- cErr
+		canceledTaskCh <- canceled
+	}()
+
+	time.Sleep(25 * time.Millisecond)
+	close(gate)
+
+	if cErr := <-cancelErrCh; cErr != nil {
+		t.Fatalf("CancelVideoTask error = %v", cErr)
+	}
+	canceledTask := <-canceledTaskCh
+	if canceledTask.Status != valueobject.MediaTaskCanceled || canceledTask.ProviderTaskID != "cgt-fake-2" {
+		t.Fatalf("unexpected canceled task after concurrent Submit: %+v", canceledTask)
+	}
+	provider.mu.Lock()
+	canceledIDs := append([]string(nil), provider.canceled...)
+	provider.mu.Unlock()
+	if len(canceledIDs) != 1 || canceledIDs[0] != "cgt-fake-2" {
+		t.Fatalf("expected provider.Cancel(cgt-fake-2), got %v", canceledIDs)
+	}
+	persisted, err := svc.GetMediaTask(ctx, p0.ID, t2.ID)
+	if err != nil || persisted.Status != valueobject.MediaTaskCanceled || persisted.ProviderTaskID != "cgt-fake-2" {
+		t.Fatalf("persisted canceled task mismatch: %+v err=%v", persisted, err)
 	}
 }

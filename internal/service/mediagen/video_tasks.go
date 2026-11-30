@@ -160,12 +160,36 @@ func (s *Service) CancelVideoTask(ctx context.Context, projectID, taskID string)
 		return entity.MediaTask{}, fmt.Errorf("%w: status %s", port.ErrMediaTaskNotCancelable, task.Status)
 	}
 
+	var doneCh chan struct{}
+	var cancelFn context.CancelFunc
 	s.mu.Lock()
 	if handle, ok := s.activeWorkers[taskID]; ok {
-		handle.userCanceled = true
-		handle.cancel()
+		handle.userCanceled.Store(true)
+		cancelFn = handle.cancel
+		doneCh = handle.done
 	}
 	s.mu.Unlock()
+
+	if cancelFn != nil {
+		cancelFn()
+	}
+	if doneCh != nil {
+		select {
+		case <-doneCh:
+		case <-ctx.Done():
+			return entity.MediaTask{}, ctx.Err()
+		}
+	}
+
+	// Reload after the worker exits so we never miss a freshly persisted ProviderTaskID
+	// or overwrite an already-committed terminal node asset version.
+	task, err = store.Load(ctx, taskID)
+	if err != nil {
+		return entity.MediaTask{}, err
+	}
+	if task.Status.IsTerminal() {
+		return entity.MediaTask{}, fmt.Errorf("%w: status %s", port.ErrMediaTaskNotCancelable, task.Status)
+	}
 
 	if task.ProviderTaskID != "" {
 		if provider, pErr := s.providerFor(task.Provider); pErr == nil {
@@ -192,12 +216,16 @@ func (s *Service) CancelVideoTask(ctx context.Context, projectID, taskID string)
 
 func (s *Service) launchTaskWorker(task entity.MediaTask, images []port.VideoInputImage) {
 	taskCtx, cancel := context.WithCancel(s.appCtx)
-	handle := &workerHandle{cancel: cancel}
+	handle := &workerHandle{
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
 
 	s.mu.Lock()
 	if _, exists := s.activeWorkers[task.ID]; exists {
 		s.mu.Unlock()
 		cancel()
+		close(handle.done)
 		return
 	}
 	s.activeWorkers[task.ID] = handle
@@ -211,6 +239,7 @@ func (s *Service) launchTaskWorker(task entity.MediaTask, images []port.VideoInp
 			s.mu.Lock()
 			delete(s.activeWorkers, task.ID)
 			s.mu.Unlock()
+			close(handle.done)
 		}()
 		s.runTaskWorker(taskCtx, handle, task, images)
 	}()
@@ -219,12 +248,16 @@ func (s *Service) launchTaskWorker(task entity.MediaTask, images []port.VideoInp
 func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task entity.MediaTask, images []port.VideoInputImage) {
 	store, err := s.opts.TaskStores.ForProject(ctx, task.ProjectID)
 	if err != nil {
-		s.failTask(task, nil, "TASK_STORE_UNAVAILABLE", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, nil, "TASK_STORE_UNAVAILABLE", err.Error())
+		}
 		return
 	}
 	provider, err := s.providerFor(task.Provider)
 	if err != nil {
-		s.failTask(task, store, errorCodeOf(err, "VIDEO_PROVIDER_UNAVAILABLE"), err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, errorCodeOf(err, "VIDEO_PROVIDER_UNAVAILABLE"), err.Error())
+		}
 		return
 	}
 
@@ -243,9 +276,6 @@ func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task 
 		})
 		if err != nil {
 			if ctx.Err() != nil {
-				if !handle.userCanceled && s.appCtx.Err() != nil {
-					return
-				}
 				return
 			}
 			s.failTask(task, store, errorCodeOf(err, "VIDEO_SUBMIT_FAILED"), err.Error())
@@ -254,13 +284,21 @@ func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task 
 		task.ProviderTaskID = res.ProviderTaskID
 		task.Status = valueobject.MediaTaskQueued
 		task.UpdatedAt = nowUTC()
-		if err := store.Save(ctx, task); err != nil {
-			s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+		// Persist ProviderTaskID even if ctx was canceled right after Submit returned,
+		// so CancelVideoTask or recovery can still observe the remote task ID.
+		if saveErr := store.Save(context.Background(), task); saveErr != nil {
+			if ctx.Err() == nil {
+				s.failTask(task, store, "TASK_SAVE_FAILED", saveErr.Error())
+			}
+			return
+		}
+		if ctx.Err() != nil {
 			return
 		}
 		s.emitTaskEvent(task)
 	}
 
+	consecutiveFailures := 0
 	for {
 		if ctx.Err() != nil {
 			return
@@ -270,9 +308,18 @@ func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task 
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, port.ErrVideoTransient) && consecutiveFailures < s.opts.MaxTransientRetries {
+				consecutiveFailures++
+				s.opts.Logf("transient poll error for task %s (retry %d/%d): %v", task.ID, consecutiveFailures, s.opts.MaxTransientRetries, err)
+				if !sleepWithContext(ctx, transientBackoff(s.opts.PollInterval, consecutiveFailures)) {
+					return
+				}
+				continue
+			}
 			s.failTask(task, store, errorCodeOf(err, "VIDEO_POLL_FAILED"), err.Error())
 			return
 		}
+		consecutiveFailures = 0
 
 		switch pollRes.Status {
 		case valueobject.MediaTaskQueued, valueobject.MediaTaskRunning:
@@ -280,7 +327,9 @@ func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task 
 				task.Status = pollRes.Status
 				task.UpdatedAt = nowUTC()
 				if err := store.Save(ctx, task); err != nil {
-					s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+					if ctx.Err() == nil {
+						s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+					}
 					return
 				}
 				s.emitTaskEvent(task)
@@ -293,7 +342,7 @@ func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task 
 			s.failTask(task, store, code, pollRes.ErrorMessage)
 			return
 		case valueobject.MediaTaskCanceled:
-			if handle.userCanceled {
+			if handle.userCanceled.Load() || ctx.Err() != nil {
 				return
 			}
 			now := nowUTC()
@@ -310,60 +359,80 @@ func (s *Service) runTaskWorker(ctx context.Context, handle *workerHandle, task 
 			task.Status = valueobject.MediaTaskDownloading
 			task.UpdatedAt = nowUTC()
 			if err := store.Save(ctx, task); err != nil {
-				s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+				if ctx.Err() == nil {
+					s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+				}
 				return
 			}
 			s.emitTaskEvent(task)
-			s.downloadVerifyAndCommit(ctx, handle, store, task)
+			s.downloadVerifyAndCommit(ctx, handle, store, provider, task)
 			return
 		}
 
-		timer := time.NewTimer(s.opts.PollInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		if !sleepWithContext(ctx, s.opts.PollInterval) {
 			return
-		case <-timer.C:
 		}
 	}
 }
 
-func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHandle, store port.MediaTaskStore, task entity.MediaTask) {
+func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHandle, store port.MediaTaskStore, provider port.VideoProvider, task entity.MediaTask) {
 	mediaStore, err := s.opts.MediaArtifacts.ForProject(ctx, task.ProjectID)
 	if err != nil {
-		s.failTask(task, store, "MEDIA_STORE_UNAVAILABLE", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "MEDIA_STORE_UNAVAILABLE", err.Error())
+		}
 		return
 	}
 	artifactStore, err := s.opts.Artifacts.ForProject(ctx, task.ProjectID)
 	if err != nil {
-		s.failTask(task, store, "ARTIFACT_STORE_UNAVAILABLE", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "ARTIFACT_STORE_UNAVAILABLE", err.Error())
+		}
 		return
 	}
 
 	var videoArtifact entity.MediaArtifact
-	dlErr := s.opts.Downloader.Download(ctx, task.DownloadURL, func(r io.Reader) error {
-		putArt, putErr := mediaStore.Put(ctx, r, entity.MediaArtifactMeta{
-			MediaKind:    valueobject.MediaKindVideo,
-			Extension:    "mp4",
-			MIMEType:     valueobject.DefaultMediaMIMEType("mp4"),
-			NodeID:       task.NodeID,
-			CreatedAt:    nowUTC(),
-			SourceTaskID: task.ID,
-		})
-		if putErr != nil {
-			return putErr
-		}
-		videoArtifact = putArt
-		return nil
-	})
-	if dlErr != nil {
-		if ctx.Err() != nil && !handle.userCanceled && s.appCtx.Err() != nil {
+	var dlErr error
+	for attempt := 0; attempt <= s.opts.MaxTransientRetries; attempt++ {
+		if ctx.Err() != nil {
 			return
+		}
+		dlErr = s.opts.Downloader.Download(ctx, task.DownloadURL, func(r io.Reader) error {
+			putArt, putErr := mediaStore.Put(ctx, r, entity.MediaArtifactMeta{
+				MediaKind:    valueobject.MediaKindVideo,
+				Extension:    "mp4",
+				MIMEType:     valueobject.DefaultMediaMIMEType("mp4"),
+				NodeID:       task.NodeID,
+				CreatedAt:    nowUTC(),
+				SourceTaskID: task.ID,
+			})
+			if putErr != nil {
+				return putErr
+			}
+			videoArtifact = putArt
+			return nil
+		})
+		if dlErr == nil {
+			break
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		s.failTask(task, store, errorCodeOf(dlErr, "VIDEO_DOWNLOAD_FAILED"), dlErr.Error())
+		if !errors.Is(dlErr, port.ErrVideoTransient) || attempt >= s.opts.MaxTransientRetries {
+			s.failTask(task, store, errorCodeOf(dlErr, "VIDEO_DOWNLOAD_FAILED"), dlErr.Error())
+			return
+		}
+		s.opts.Logf("transient download error for task %s (retry %d/%d): %v", task.ID, attempt+1, s.opts.MaxTransientRetries, dlErr)
+		if !sleepWithContext(ctx, transientBackoff(s.opts.PollInterval, attempt+1)) {
+			return
+		}
+		if provider != nil && task.ProviderTaskID != "" {
+			if refreshed, pErr := provider.Poll(ctx, task.ProviderTaskID); pErr == nil && refreshed.Status == valueobject.MediaTaskSucceeded && refreshed.VideoURL != "" {
+				task.DownloadURL = refreshed.VideoURL
+			}
+		}
+	}
+	if ctx.Err() != nil {
 		return
 	}
 
@@ -371,27 +440,38 @@ func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHan
 	task.MediaArtifactID = videoArtifact.ID
 	task.UpdatedAt = nowUTC()
 	if err := store.Save(ctx, task); err != nil {
-		s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "TASK_SAVE_FAILED", err.Error())
+		}
 		return
 	}
 	s.emitTaskEvent(task)
 
 	_, blobPath, err := mediaStore.ResolveBlobPath(ctx, videoArtifact.ID)
 	if err != nil {
-		s.failTask(task, store, "MEDIA_BLOB_INVALID", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "MEDIA_BLOB_INVALID", err.Error())
+		}
 		return
 	}
 	streamInfo, err := s.opts.Inspector.Probe(ctx, blobPath)
 	if err != nil {
-		s.failTask(task, store, errorCodeOf(err, "MEDIA_PROBE_FAILED"), err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, errorCodeOf(err, "MEDIA_PROBE_FAILED"), err.Error())
+		}
 		return
 	}
 	if streamInfo.Video == nil || streamInfo.Video.Width <= 0 || streamInfo.Video.Height <= 0 {
-		s.failTask(task, store, "MEDIA_PROBE_FAILED", "downloaded video has no valid video stream")
+		if ctx.Err() == nil {
+			s.failTask(task, store, "MEDIA_PROBE_FAILED", "downloaded video has no valid video stream")
+		}
 		return
 	}
 
 	firstThumbID, lastThumbID := s.extractVideoThumbnails(ctx, mediaStore, task.NodeID, task.ID, blobPath)
+	if ctx.Err() != nil {
+		return
+	}
 
 	manifest := valueobject.VideoAssetManifest{
 		SchemaVersion:             1,
@@ -415,16 +495,22 @@ func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHan
 	}
 	rawManifest, err := json.Marshal(manifest)
 	if err != nil {
-		s.failTask(task, store, "MANIFEST_MARSHAL_FAILED", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "MANIFEST_MARSHAL_FAILED", err.Error())
+		}
 		return
 	}
 	canonical, err := valueobject.CanonicalJSON(rawManifest)
 	if err != nil {
-		s.failTask(task, store, "MANIFEST_INVALID", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "MANIFEST_INVALID", err.Error())
+		}
 		return
 	}
 	if err := valueobject.ValidateStructuredPayload(valueobject.OutputKindVideoAsset, canonical); err != nil {
-		s.failTask(task, store, "MANIFEST_INVALID", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "MANIFEST_INVALID", err.Error())
+		}
 		return
 	}
 	manifestArt, err := artifactStore.Put(ctx, canonical, entity.ArtifactMeta{
@@ -433,7 +519,12 @@ func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHan
 		CreatedAt: nowUTC(),
 	})
 	if err != nil {
-		s.failTask(task, store, "ARTIFACT_PUT_FAILED", err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, "ARTIFACT_PUT_FAILED", err.Error())
+		}
+		return
+	}
+	if ctx.Err() != nil || handle.userCanceled.Load() {
 		return
 	}
 
@@ -444,7 +535,9 @@ func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHan
 		ManifestArtifactID: manifestArt.ID,
 	})
 	if err != nil {
-		s.failTask(task, store, errorCodeOf(err, "COMMIT_ASSET_VERSION_FAILED"), err.Error())
+		if ctx.Err() == nil {
+			s.failTask(task, store, errorCodeOf(err, "COMMIT_ASSET_VERSION_FAILED"), err.Error())
+		}
 		return
 	}
 
@@ -462,6 +555,40 @@ func (s *Service) downloadVerifyAndCommit(ctx context.Context, handle *workerHan
 		s.opts.Logf("save succeeded task %s warning: %v", task.ID, err)
 	}
 	s.emitTaskEvent(task)
+}
+
+func transientBackoff(base time.Duration, attempt int) time.Duration {
+	if base <= 0 {
+		base = defaultPollInterval
+	}
+	if attempt <= 1 {
+		return base
+	}
+	delay := base
+	for i := 1; i < attempt; i++ {
+		if delay >= 30*time.Second {
+			return 30 * time.Second
+		}
+		delay *= 2
+	}
+	if delay > 30*time.Second {
+		return 30 * time.Second
+	}
+	return delay
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func (s *Service) extractVideoThumbnails(

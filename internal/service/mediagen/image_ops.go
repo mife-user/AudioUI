@@ -305,10 +305,24 @@ func (s *Service) ChainTailFrameToVideoGen(ctx context.Context, input ChainTailF
 	if err != nil {
 		return entity.ChainTailFrameResult{}, err
 	}
+	imageNodeID, err := valueobject.NewID(valueobject.NodeIDPrefix)
+	if err != nil {
+		return entity.ChainTailFrameResult{}, err
+	}
+	if err := s.opts.Workflow.AcquireRecoveredTaskLock(ctx, input.ProjectID, taskID, videoNode.ID, nil); err != nil {
+		return entity.ChainTailFrameResult{}, err
+	}
+	releaseOnErr := true
+	defer func() {
+		if releaseOnErr {
+			_ = s.opts.Workflow.ReleaseTaskLock(context.Background(), taskID)
+		}
+	}()
+
 	manifestArt, imgParams, err := s.extractFrameToCAS(
 		ctx,
 		input.ProjectID,
-		videoNode.ID,
+		imageNodeID,
 		videoNode.ID,
 		versionNum,
 		videoManifestID,
@@ -324,6 +338,7 @@ func (s *Service) ChainTailFrameToVideoGen(ctx context.Context, input ChainTailF
 	savedProject, imgNode, nextVideoNode, err := s.opts.Workflow.CommitExtractedFrameChain(ctx, port.CommitFrameChainInput{
 		ProjectID:          input.ProjectID,
 		VideoNodeID:        videoNode.ID,
+		ImageNodeID:        imageNodeID,
 		SourceVideoVersion: versionNum,
 		TaskID:             taskID,
 		ManifestArtifactID: manifestArt.ID,
@@ -336,6 +351,7 @@ func (s *Service) ChainTailFrameToVideoGen(ctx context.Context, input ChainTailF
 	if err != nil {
 		return entity.ChainTailFrameResult{}, err
 	}
+	releaseOnErr = false
 	return entity.ChainTailFrameResult{
 		Project:       savedProject,
 		ImageNode:     imgNode,
@@ -508,9 +524,6 @@ func (s *Service) validateImportImagePath(raw string) (string, string, int64, er
 	if s.isProtectedImportPath(abs) {
 		return "", "", 0, fmt.Errorf("%w: protected application path is forbidden", port.ErrInvalidInput)
 	}
-	if resolved, evalErr := filepath.EvalSymlinks(abs); evalErr == nil && s.isProtectedImportPath(resolved) {
-		return "", "", 0, fmt.Errorf("%w: protected application path is forbidden", port.ErrInvalidInput)
-	}
 
 	ext, err := valueobject.ValidateMediaKindExtension(valueobject.MediaKindImage, filepath.Ext(abs))
 	if err != nil {
@@ -532,17 +545,38 @@ func (s *Service) validateImportImagePath(raw string) (string, string, int64, er
 	if info.Size() <= 0 || info.Size() > valueobject.MaxImportImageBytes {
 		return "", "", 0, fmt.Errorf("%w: image size %d out of allowed bounds", port.ErrInvalidInput, info.Size())
 	}
-	return abs, ext, info.Size(), nil
+	resolved, evalErr := filepath.EvalSymlinks(abs)
+	if evalErr != nil {
+		return "", "", 0, fmt.Errorf("%w: resolve image path: %v", port.ErrInvalidInput, evalErr)
+	}
+	if s.isProtectedImportPath(resolved) {
+		return "", "", 0, fmt.Errorf("%w: protected application path is forbidden", port.ErrInvalidInput)
+	}
+	return resolved, ext, info.Size(), nil
 }
 
 func (s *Service) isProtectedImportPath(abs string) bool {
-	if s.opts.Layout.ToolsDir != "" && isWithinDir(s.opts.Layout.ToolsDir, abs) {
-		return true
+	cleanedAbs := filepath.Clean(abs)
+	if s.opts.Layout.ToolsDir != "" {
+		if isWithinDir(s.opts.Layout.ToolsDir, cleanedAbs) {
+			return true
+		}
+		if resolvedTools, err := filepath.EvalSymlinks(s.opts.Layout.ToolsDir); err == nil && isWithinDir(resolvedTools, cleanedAbs) {
+			return true
+		}
 	}
-	if s.opts.Layout.SecretsFile != "" && strings.EqualFold(filepath.Clean(s.opts.Layout.SecretsFile), filepath.Clean(abs)) {
-		return true
+	if s.opts.Layout.SecretsFile != "" {
+		if strings.EqualFold(filepath.Clean(s.opts.Layout.SecretsFile), cleanedAbs) {
+			return true
+		}
+		if resolvedSecretsDir, err := filepath.EvalSymlinks(filepath.Dir(s.opts.Layout.SecretsFile)); err == nil {
+			resolvedSecrets := filepath.Join(resolvedSecretsDir, filepath.Base(s.opts.Layout.SecretsFile))
+			if strings.EqualFold(filepath.Clean(resolvedSecrets), cleanedAbs) {
+				return true
+			}
+		}
 	}
-	base := strings.ToLower(filepath.Base(abs))
+	base := strings.ToLower(filepath.Base(cleanedAbs))
 	return base == "secrets" || strings.HasPrefix(base, "secrets.")
 }
 

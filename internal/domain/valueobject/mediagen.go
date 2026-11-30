@@ -354,6 +354,8 @@ func NormalizeAndValidateVideoGenInput(in VideoGenInputCheck) (NormalizedVideoGe
 	} else {
 		if ratio == "" {
 			ratio = VideoRatio16x9
+		} else if ratio == VideoRatioAdaptive && in.ReferenceImageCount == 0 {
+			return NormalizedVideoGenParams{}, fmt.Errorf("%w: text-to-video without input images cannot use aspectRatio=adaptive", ErrVideoParamIncompatible)
 		}
 	}
 	if !ratio.Valid() || !containsAspectRatio(caps.SupportedAspectRatios, ratio) {
@@ -384,6 +386,67 @@ func NormalizeAndValidateVideoGenInput(in VideoGenInputCheck) (NormalizedVideoGe
 		AspectRatio: ratio,
 		DurationSec: duration,
 	}, nil
+}
+
+// ValidateVideoGenParams validates persisted video_gen node parameters against
+// the provider whitelist, model capability bounds, and seed range.
+func ValidateVideoGenParams(
+	provider string,
+	model string,
+	resolution VideoResolution,
+	aspectRatio VideoAspectRatio,
+	durationSec int,
+	seed *int64,
+) error {
+	trimmedProvider := strings.TrimSpace(provider)
+	if trimmedProvider != "" && trimmedProvider != ProviderSeedance {
+		return fmt.Errorf("%w: unsupported video provider %q", ErrVideoModelUnsupported, trimmedProvider)
+	}
+	spec, err := ResolveSeedanceModelSpec(model)
+	if err != nil {
+		return err
+	}
+	caps := spec.Capabilities
+	if resolution != "" {
+		if !resolution.Valid() || !containsResolution(caps.SupportedResolutions, resolution) {
+			return fmt.Errorf("%w: resolution %q is not supported by %s", ErrVideoParamInvalid, resolution, spec.ID)
+		}
+	}
+	if aspectRatio != "" {
+		if !aspectRatio.Valid() || !containsAspectRatio(caps.SupportedAspectRatios, aspectRatio) {
+			return fmt.Errorf("%w: aspectRatio %q is not supported by %s", ErrVideoParamInvalid, aspectRatio, spec.ID)
+		}
+	}
+	if durationSec != 0 {
+		if durationSec == -1 {
+			if !caps.SupportsAutoDuration {
+				return fmt.Errorf("%w: model %s does not support auto duration (-1)", ErrVideoParamInvalid, spec.ID)
+			}
+		} else if durationSec < caps.MinDurationSec || durationSec > caps.MaxDurationSec {
+			return fmt.Errorf("%w: durationSec %d out of range [%d, %d] for %s", ErrVideoParamInvalid, durationSec, caps.MinDurationSec, caps.MaxDurationSec, spec.ID)
+		}
+	}
+	if seed != nil && (*seed < -1 || *seed > 4294967295) {
+		return fmt.Errorf("%w: seed %d out of range [-1, 4294967295]", ErrVideoParamInvalid, *seed)
+	}
+	return nil
+}
+
+// ValidateImageNodeParams validates persisted image node parameters.
+func ValidateImageNodeParams(mode ImageSourceMode, extractMode FrameExtractMode, atMs int64, format FrameImageFormat) error {
+	if mode != "" && !mode.Valid() {
+		return fmt.Errorf("invalid image mode %q", mode)
+	}
+	if extractMode != "" && !extractMode.Valid() {
+		return fmt.Errorf("invalid image extractMode %q", extractMode)
+	}
+	if atMs < 0 {
+		return fmt.Errorf("image atMs must not be negative")
+	}
+	if format != "" && !format.Normalize().Valid() {
+		return fmt.Errorf("invalid image format %q", format)
+	}
+	return nil
 }
 
 func containsResolution(list []VideoResolution, target VideoResolution) bool {

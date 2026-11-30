@@ -129,4 +129,38 @@ func TestNormalizeAndValidateVideoGenInput(t *testing.T) {
 			t.Fatalf("expected valid 4k auto-duration on 2.5, got %+v err=%v", got, err)
 		}
 	})
+
+	t.Run("text_to_video_adaptive_requires_images", func(t *testing.T) {
+		if _, err := NormalizeAndValidateVideoGenInput(VideoGenInputCheck{
+			AspectRatio: VideoRatioAdaptive,
+		}); !errors.Is(err, ErrVideoParamIncompatible) {
+			t.Fatalf("expected VIDEO_PARAM_INCOMPATIBLE for text-to-video adaptive without images, got %v", err)
+		}
+		if _, err := NormalizeAndValidateVideoGenInput(VideoGenInputCheck{
+			AspectRatio:         VideoRatioAdaptive,
+			ReferenceImageCount: 1,
+		}); err != nil {
+			t.Fatalf("expected adaptive with reference_image to succeed, got %v", err)
+		}
+	})
+}
+
+func TestValidateVideoGenParams(t *testing.T) {
+	if err := ValidateVideoGenParams("", "unknown-model", "", "", 0, nil); !errors.Is(err, ErrVideoModelUnsupported) {
+		t.Fatalf("expected VIDEO_MODEL_UNSUPPORTED, got %v", err)
+	}
+	if err := ValidateVideoGenParams("", "doubao-seedance-1-5-pro-251215", VideoResolution4K, "", 0, nil); !errors.Is(err, ErrVideoParamInvalid) {
+		t.Fatalf("expected VIDEO_PARAM_INVALID for 4k on 1.5 pro, got %v", err)
+	}
+	if err := ValidateVideoGenParams("", "doubao-seedance-1-5-pro-251215", "", "", 30, nil); !errors.Is(err, ErrVideoParamInvalid) {
+		t.Fatalf("expected VIDEO_PARAM_INVALID for 30s on 1.5 pro, got %v", err)
+	}
+	badSeed := int64(-2)
+	if err := ValidateVideoGenParams("", "", "", "", 0, &badSeed); !errors.Is(err, ErrVideoParamInvalid) {
+		t.Fatalf("expected VIDEO_PARAM_INVALID for seed -2, got %v", err)
+	}
+	validSeed := int64(42)
+	if err := ValidateVideoGenParams(ProviderSeedance, "doubao-seedance-2-5-260628", VideoResolution4K, VideoRatio16x9, 20, &validSeed); err != nil {
+		t.Fatalf("unexpected error for valid params: %v", err)
+	}
 }

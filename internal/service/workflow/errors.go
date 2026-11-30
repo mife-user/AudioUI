@@ -16,7 +16,7 @@ var (
 	ErrOutputBindingConflict    = entity.ErrOutputBindingConflict
 	ErrRunEntryUnavailable      = errors.New("RUN_ENTRY_UNAVAILABLE")
 	ErrNodeLocked               = errors.New("NODE_LOCKED")
-	ErrRunningChainLocked       = errors.New("RUNNING_CHAIN_LOCKED")
+	ErrRunningChainLocked       = port.ErrRunningChainLocked
 	ErrSelfConnect              = errors.New("SELF_CONNECT")
 	ErrCycleDetected            = errors.New("CYCLE_DETECTED")
 	ErrNotInChain               = errors.New("NOT_IN_CHAIN")

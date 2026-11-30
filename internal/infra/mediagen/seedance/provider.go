@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	defaultHTTPTimeout    = 30 * time.Second
-	maxResponseBodyBytes  = 1 * 1024 * 1024
-	maxProviderTaskIDSize = 128
+	defaultHTTPTimeout       = 30 * time.Second
+	defaultSubmitHTTPTimeout = 3 * time.Minute
+	maxResponseBodyBytes     = 1 * 1024 * 1024
+	maxProviderTaskIDSize    = 128
 )
 
 type Options struct {
@@ -32,9 +33,10 @@ type Options struct {
 
 // Provider implements port.VideoProvider for Volcengine Ark Seedance API.
 type Provider struct {
-	baseURL    string
-	httpClient *http.Client
-	secrets    port.SecretStore
+	baseURL      string
+	httpClient   *http.Client
+	submitClient *http.Client
+	secrets      port.SecretStore
 }
 
 func NewProvider(opts Options) *Provider {
@@ -43,13 +45,16 @@ func NewProvider(opts Options) *Provider {
 		baseURL = valueobject.DefaultSeedanceBaseURL
 	}
 	client := opts.HTTPClient
+	submitClient := opts.HTTPClient
 	if client == nil {
 		client = &http.Client{Timeout: defaultHTTPTimeout}
+		submitClient = &http.Client{Timeout: defaultSubmitHTTPTimeout}
 	}
 	return &Provider{
-		baseURL:    baseURL,
-		httpClient: client,
-		secrets:    opts.Secrets,
+		baseURL:      baseURL,
+		httpClient:   client,
+		submitClient: submitClient,
+		secrets:      opts.Secrets,
 	}
 }
 
@@ -163,7 +168,7 @@ func (p *Provider) Submit(ctx context.Context, req port.VideoGenRequest) (port.P
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 
-	respBody, statusCode, err := p.doRequest(httpReq, apiKey)
+	respBody, statusCode, err := p.doRequest(p.submitClient, httpReq, apiKey)
 	if err != nil {
 		return port.ProviderTaskHandle{}, fmt.Errorf("%w: %v", port.ErrVideoSubmitFailed, err)
 	}
@@ -202,11 +207,17 @@ func (p *Provider) Poll(ctx context.Context, providerTaskID string) (port.Provid
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 
-	respBody, statusCode, err := p.doRequest(httpReq, apiKey)
+	respBody, statusCode, err := p.doRequest(p.httpClient, httpReq, apiKey)
 	if err != nil {
+		if ctx.Err() == nil {
+			return port.ProviderTaskStatus{}, fmt.Errorf("%w: %w: %v", port.ErrVideoPollFailed, port.ErrVideoTransient, err)
+		}
 		return port.ProviderTaskStatus{}, fmt.Errorf("%w: %v", port.ErrVideoPollFailed, err)
 	}
 	if statusCode < 200 || statusCode >= 300 {
+		if isTransientHTTPStatus(statusCode) {
+			return port.ProviderTaskStatus{}, fmt.Errorf("%w: %w: %s", port.ErrVideoPollFailed, port.ErrVideoTransient, formatHTTPError(statusCode, respBody, apiKey))
+		}
 		return port.ProviderTaskStatus{}, fmt.Errorf("%w: %s", port.ErrVideoPollFailed, formatHTTPError(statusCode, respBody, apiKey))
 	}
 
@@ -271,7 +282,7 @@ func (p *Provider) Cancel(ctx context.Context, providerTaskID string) error {
 	}
 	httpReq.Header.Set("Authorization", "Bearer "+apiKey)
 
-	respBody, statusCode, err := p.doRequest(httpReq, apiKey)
+	respBody, statusCode, err := p.doRequest(p.httpClient, httpReq, apiKey)
 	if err != nil {
 		return fmt.Errorf("%w: %v", port.ErrVideoCancelFailed, err)
 	}
@@ -295,8 +306,11 @@ func (p *Provider) requireKey(ctx context.Context) (string, error) {
 	return key, nil
 }
 
-func (p *Provider) doRequest(req *http.Request, apiKey string) ([]byte, int, error) {
-	resp, err := p.httpClient.Do(req)
+func (p *Provider) doRequest(client *http.Client, req *http.Request, apiKey string) ([]byte, int, error) {
+	if client == nil {
+		client = p.httpClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, errors.New(redactSecret(err.Error(), apiKey))
 	}
@@ -306,6 +320,12 @@ func (p *Provider) doRequest(req *http.Request, apiKey string) ([]byte, int, err
 		return nil, resp.StatusCode, errors.New(redactSecret(err.Error(), apiKey))
 	}
 	return body, resp.StatusCode, nil
+}
+
+func isTransientHTTPStatus(statusCode int) bool {
+	return statusCode == http.StatusRequestTimeout ||
+		statusCode == http.StatusTooManyRequests ||
+		statusCode >= http.StatusInternalServerError
 }
 
 func encodeLocalImageDataURL(img port.VideoInputImage) (string, error) {
@@ -341,7 +361,7 @@ func formatHTTPError(statusCode int, body []byte, apiKey string) string {
 	}
 	if err := json.Unmarshal(body, &parsed); err == nil && parsed.Error != nil {
 		code := strings.TrimSpace(parsed.Error.Code)
-		msg := redactSecret(strings.TrimSpace(parsed.Error.Message), apiKey)
+		msg := truncateRunes(redactSecret(strings.TrimSpace(parsed.Error.Message), apiKey), 512)
 		if code != "" && msg != "" {
 			return fmt.Sprintf("http %d (%s): %s", statusCode, code, msg)
 		}
@@ -349,15 +369,23 @@ func formatHTTPError(statusCode int, body []byte, apiKey string) string {
 			return fmt.Sprintf("http %d: %s", statusCode, msg)
 		}
 	}
-	snippet := strings.TrimSpace(string(body))
-	if len(snippet) > 256 {
-		snippet = snippet[:256]
-	}
-	snippet = redactSecret(snippet, apiKey)
+	snippet := redactSecret(strings.TrimSpace(string(body)), apiKey)
+	snippet = truncateRunes(snippet, 256)
 	if snippet == "" {
 		return fmt.Sprintf("http %d", statusCode)
 	}
 	return fmt.Sprintf("http %d: %s", statusCode, snippet)
+}
+
+func truncateRunes(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
 }
 
 func redactSecret(text, apiKey string) string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"audio-ui/internal/domain/entity"
@@ -11,27 +12,32 @@ import (
 	"audio-ui/internal/domain/valueobject"
 )
 
-const defaultPollInterval = 5 * time.Second
+const (
+	defaultPollInterval        = 5 * time.Second
+	defaultMaxTransientRetries = 3
+)
 
 type Options struct {
-	Layout         valueobject.Layout
-	Workflow       port.MultimodalWorkflow
-	Projects       port.ProjectSession
-	Artifacts      port.ArtifactStoreProvider
-	MediaArtifacts port.MediaArtifactStoreProvider
-	TaskStores     port.MediaTaskStoreProvider
-	Secrets        port.SecretStore
-	Providers      map[string]port.VideoProvider
-	Downloader     port.MediaDownloader
-	Inspector      port.MediaInspector
-	Publisher      port.MediaTaskEventPublisher
-	PollInterval   time.Duration
-	Logf           func(format string, args ...any)
+	Layout              valueobject.Layout
+	Workflow            port.MultimodalWorkflow
+	Projects            port.ProjectSession
+	Artifacts           port.ArtifactStoreProvider
+	MediaArtifacts      port.MediaArtifactStoreProvider
+	TaskStores          port.MediaTaskStoreProvider
+	Secrets             port.SecretStore
+	Providers           map[string]port.VideoProvider
+	Downloader          port.MediaDownloader
+	Inspector           port.MediaInspector
+	Publisher           port.MediaTaskEventPublisher
+	PollInterval        time.Duration
+	MaxTransientRetries int
+	Logf                func(format string, args ...any)
 }
 
 type workerHandle struct {
 	cancel       context.CancelFunc
-	userCanceled bool
+	done         chan struct{}
+	userCanceled atomic.Bool
 }
 
 // Service orchestrates asynchronous media generation tasks, crash recovery,
@@ -50,6 +56,9 @@ type Service struct {
 func New(opts Options) *Service {
 	if opts.PollInterval <= 0 {
 		opts.PollInterval = defaultPollInterval
+	}
+	if opts.MaxTransientRetries <= 0 {
+		opts.MaxTransientRetries = defaultMaxTransientRetries
 	}
 	if opts.Logf == nil {
 		opts.Logf = func(string, ...any) {}

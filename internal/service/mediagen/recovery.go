@@ -2,9 +2,11 @@ package mediagen
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"audio-ui/internal/domain/entity"
+	"audio-ui/internal/domain/port"
 	"audio-ui/internal/domain/valueobject"
 )
 
@@ -154,6 +156,26 @@ func (s *Service) recoverProjectTasks(ctx context.Context, projectID string, res
 		if s.opts.Workflow != nil {
 			members := recoveredMemberIDs(task)
 			if err := s.opts.Workflow.AcquireRecoveredTaskLock(ctx, projectID, task.ID, task.NodeID, members); err != nil {
+				if errors.Is(err, port.ErrNodeNotFound) || errors.Is(err, port.ErrNodeKindMismatch) {
+					now := nowUTC()
+					task.Status = valueobject.MediaTaskFailed
+					task.DownloadURL = ""
+					task.ErrorCode = "RECOVERY_TARGET_MISSING"
+					task.Error = fmt.Sprintf("重启恢复媒体任务时目标节点不可用: %v", err)
+					task.UpdatedAt = now
+					task.FinishedAt = now
+					if saveErr := store.Save(ctx, task); saveErr != nil {
+						s.opts.Logf("save missing-target task %s failed: %v", task.ID, saveErr)
+					} else {
+						s.emitTaskEvent(task)
+					}
+					continue
+				}
+				if errors.Is(err, port.ErrRunningChainLocked) {
+					s.opts.Logf("recovered task %s deferred due to lock conflict: %v", task.ID, err)
+					s.scheduleDeferredResume(projectID)
+					continue
+				}
 				s.opts.Logf("acquire recovered lock for task %s failed: %v", task.ID, err)
 				continue
 			}
@@ -161,6 +183,28 @@ func (s *Service) recoverProjectTasks(ctx context.Context, projectID string, res
 		s.launchTaskWorker(task, nil)
 	}
 	return nil
+}
+
+func (s *Service) scheduleDeferredResume(projectID string) {
+	if projectID == "" || s.appCtx.Err() != nil {
+		return
+	}
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		for attempt := 1; attempt <= 5; attempt++ {
+			if !sleepWithContext(s.appCtx, transientBackoff(s.opts.PollInterval, attempt)) {
+				return
+			}
+			if err := s.ResumeProjectTasks(s.appCtx, projectID); err != nil {
+				if s.appCtx.Err() != nil {
+					return
+				}
+				continue
+			}
+			return
+		}
+	}()
 }
 
 func (s *Service) hasConfiguredSecret(ctx context.Context, provider string) bool {

@@ -113,9 +113,16 @@ func (s *Service) AcquireRecoveredTaskLock(
 	if err := valueobject.ValidateID(taskID); err != nil {
 		return fmt.Errorf("%w: taskId: %v", ErrInvalidInput, err)
 	}
-	project, _, err := s.loadCurrentForProject(ctx, projectID)
+	project, graph, err := s.loadCurrentForProject(ctx, projectID)
 	if err != nil {
 		return err
+	}
+	node, err := requireNode(graph, nodeID, "node")
+	if err != nil {
+		return err
+	}
+	if !node.Type.IsMultimodal() {
+		return fmt.Errorf("%w: node %s (%s) is not multimodal", ErrNodeKindMismatch, node.ID, node.Type)
 	}
 	if existing, ok := s.locks[taskID]; ok && existing.ProjectID == project.ID && existing.NodeID == nodeID {
 		return nil
@@ -324,7 +331,7 @@ func (s *Service) CommitExtractedFrameChain(
 		if videoNode.Type != valueobject.NodeTypeVideoGen {
 			return fmt.Errorf("%w: node %s (%s) is not video_gen", ErrNodeKindMismatch, videoNode.ID, videoNode.Type)
 		}
-		if s.isNodeLocked(videoNode.ID) {
+		if s.isNodeLockedByOtherRun(input.TaskID, videoNode.ID) {
 			return fmt.Errorf("%w: %s", ErrRunningChainLocked, videoNode.ID)
 		}
 		if input.SourceVideoVersion > len(videoNode.AssetVersions) {
@@ -342,10 +349,10 @@ func (s *Service) CommitExtractedFrameChain(
 			return fmt.Errorf("%w: manifest %s not found", ErrArtifactStoreUnavailable, input.ManifestArtifactID)
 		}
 
-		imgPos := entity.Position{
+		imgPos := generatedNodePosition(project.Nodes, entity.Position{
 			X: videoNode.Position.X + videoNode.Size.Width + 80,
 			Y: videoNode.Position.Y,
-		}
+		}, valueobject.NodeTypeImage)
 		if input.ImagePosition != nil {
 			imgPos = *input.ImagePosition
 		}
@@ -353,9 +360,19 @@ func (s *Service) CommitExtractedFrameChain(
 			return err
 		}
 
-		imageNodeID, err := valueobject.NewID(valueobject.NodeIDPrefix)
-		if err != nil {
-			return err
+		imageNodeID := strings.TrimSpace(input.ImageNodeID)
+		if imageNodeID != "" {
+			if err := valueobject.ValidateID(imageNodeID); err != nil {
+				return fmt.Errorf("%w: imageNodeId: %v", ErrInvalidInput, err)
+			}
+			if _, exists := graph.Node(imageNodeID); exists {
+				return fmt.Errorf("%w: imageNodeId %s already exists", ErrInvalidInput, imageNodeID)
+			}
+		} else {
+			imageNodeID, err = valueobject.NewID(valueobject.NodeIDPrefix)
+			if err != nil {
+				return err
+			}
 		}
 		edge1ID, err := valueobject.NewID(valueobject.EdgeIDPrefix)
 		if err != nil {
@@ -389,10 +406,10 @@ func (s *Service) CommitExtractedFrameChain(
 		createdImage = imgNode
 
 		if input.CreateNextVideoGen {
-			nextPos := entity.Position{
+			nextPos := generatedNodePosition(project.Nodes, entity.Position{
 				X: imgPos.X + imgNode.Size.Width + 80,
 				Y: imgPos.Y,
-			}
+			}, valueobject.NodeTypeVideoGen)
 			if input.NextVideoPosition != nil {
 				nextPos = *input.NextVideoPosition
 			}
@@ -456,6 +473,7 @@ func (s *Service) CommitExtractedFrameChain(
 	if err != nil {
 		return entity.Project{}, entity.Node{}, nil, err
 	}
+	delete(s.locks, input.TaskID)
 	s.changed(savedProject.ID, savedProject.Revision)
 	return savedProject, createdImage.Clone(), createdNextVideo, nil
 }

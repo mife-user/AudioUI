@@ -3,7 +3,9 @@ package persistence
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sort"
+	"sync"
 
 	"audio-ui/internal/domain/port"
 	"audio-ui/internal/domain/valueobject"
@@ -12,10 +14,15 @@ import (
 
 type MediaTaskStoreProvider struct {
 	layout valueobject.Layout
+	mu     sync.Mutex
+	stores map[string]*MediaTaskStore
 }
 
 func NewMediaTaskStoreProvider(layout valueobject.Layout) *MediaTaskStoreProvider {
-	return &MediaTaskStoreProvider{layout: layout}
+	return &MediaTaskStoreProvider{
+		layout: layout,
+		stores: make(map[string]*MediaTaskStore),
+	}
 }
 
 func (p *MediaTaskStoreProvider) ForProject(ctx context.Context, projectID string) (port.MediaTaskStore, error) {
@@ -26,7 +33,18 @@ func (p *MediaTaskStoreProvider) ForProject(ctx context.Context, projectID strin
 	if err != nil {
 		return nil, err
 	}
-	return NewMediaTaskStore(projectPaths.Dir), nil
+	key := filepath.Clean(projectPaths.Dir)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stores == nil {
+		p.stores = make(map[string]*MediaTaskStore)
+	}
+	if store, ok := p.stores[key]; ok {
+		return store, nil
+	}
+	store := NewMediaTaskStore(key)
+	p.stores[key] = store
+	return store, nil
 }
 
 func (p *MediaTaskStoreProvider) ListProjectIDs(ctx context.Context) ([]string, error) {

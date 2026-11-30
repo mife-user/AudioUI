@@ -3,8 +3,10 @@ package persistence
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"audio-ui/internal/domain/entity"
@@ -86,5 +88,78 @@ func TestMediaTaskStoreSaveLoadListAndCorruptIndex(t *testing.T) {
 	}
 	if _, err := store.List(ctx); !errors.Is(err, ErrCorruptMediaTasks) {
 		t.Fatalf("missing detail List err = %v, want MEDIA_TASKS_CORRUPT", err)
+	}
+}
+
+func TestMediaTaskStoreProviderConcurrentSavesShareLock(t *testing.T) {
+	ctx := context.Background()
+	layout := testLayout(t.TempDir())
+	provider := NewMediaTaskStoreProvider(layout)
+
+	const workers = 10
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			store, err := provider.ForProject(ctx, "p_conc")
+			if err != nil {
+				errs <- err
+				return
+			}
+			taskID := fmt.Sprintf("mt_%03d", i)
+			task := entity.MediaTask{
+				MediaTaskSummary: entity.MediaTaskSummary{
+					ID:        taskID,
+					ProjectID: "p_conc",
+					NodeID:    fmt.Sprintf("n_%03d", i),
+					NodeType:  valueobject.NodeTypeVideoGen,
+					Provider:  valueobject.ProviderSeedance,
+					Model:     valueobject.DefaultSeedanceModel,
+					Status:    valueobject.MediaTaskSubmitting,
+					CreatedAt: "2026-11-29T00:00:00Z",
+					UpdatedAt: "2026-11-29T00:00:00Z",
+				},
+				Spec: entity.VideoGenSpec{
+					Provider:    valueobject.ProviderSeedance,
+					Model:       valueobject.DefaultSeedanceModel,
+					Prompt:      "prompt",
+					Resolution:  valueobject.VideoResolution720p,
+					AspectRatio: valueobject.VideoRatio16x9,
+					DurationSec: 5,
+				},
+			}
+			if err := store.Save(ctx, task); err != nil {
+				errs <- err
+				return
+			}
+			task.Status = valueobject.MediaTaskRunning
+			task.ProviderTaskID = fmt.Sprintf("cgt-%03d", i)
+			if err := store.Save(ctx, task); err != nil {
+				errs <- err
+				return
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent Save error = %v", err)
+		}
+	}
+
+	store, err := provider.ForProject(ctx, "p_conc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List error = %v", err)
+	}
+	if len(list) != workers {
+		t.Fatalf("List count = %d, want %d", len(list), workers)
 	}
 }

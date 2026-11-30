@@ -17,6 +17,7 @@ var (
 	ErrSourceVersionNotFound  = errors.New("SOURCE_VERSION_NOT_FOUND")
 	ErrCandidateInvalid       = errors.New("CANDIDATE_INVALID")
 	ErrScriptVersionCorrupt   = errors.New("SCRIPT_VERSION_CORRUPT")
+	ErrRunningChainLocked     = errors.New("RUNNING_CHAIN_LOCKED")
 	ErrSecretNotConfigured    = errors.New("SECRET_NOT_CONFIGURED")
 	ErrSecretInvalid          = errors.New("SECRET_INVALID")
 	ErrSecretStoreCorrupt     = errors.New("SECRET_STORE_CORRUPT")
@@ -26,6 +27,7 @@ var (
 	ErrVideoPollFailed        = errors.New("VIDEO_POLL_FAILED")
 	ErrVideoCancelFailed      = errors.New("VIDEO_CANCEL_FAILED")
 	ErrVideoDownloadFailed    = errors.New("VIDEO_DOWNLOAD_FAILED")
+	ErrVideoTransient         = errors.New("VIDEO_TRANSIENT_ERROR")
 )
 
 // CommitAssetVersionInput records a verified immutable manifest artifact as a new node version.
@@ -42,6 +44,7 @@ type CommitAssetVersionInput struct {
 type CommitFrameChainInput struct {
 	ProjectID          string
 	VideoNodeID        string
+	ImageNodeID        string
 	SourceVideoVersion int
 	TaskID             string
 	ManifestArtifactID string

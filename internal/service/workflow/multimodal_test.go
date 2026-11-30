@@ -186,3 +186,85 @@ func TestMultimodalTaskLockCommitAndVersionPreservation(t *testing.T) {
 		t.Fatalf("GetNodeAssetVersion error = %v detail=%+v", err, detail)
 	}
 }
+
+func TestRecoveredLockValidationChainCollisionAvoidanceAndParamsValidation(t *testing.T) {
+	ctx := context.Background()
+	p0 := asProjectV6(baseProject())
+	session := &fakeSession{project: p0}
+	store := newMemoryArtifactStore()
+	service := New(Options{
+		Project:   session,
+		Artifacts: memoryArtifactProvider{store: store},
+	})
+
+	if err := service.AcquireRecoveredTaskLock(ctx, p0.ID, "mt_missing", "n_missing", nil); !errors.Is(err, ErrNodeNotFound) {
+		t.Fatalf("expected ErrNodeNotFound for missing node lock recovery, got %v", err)
+	}
+
+	if _, err := service.AddNode(ctx, AddNodeInput{
+		ProjectID: p0.ID,
+		Type:      valueobject.NodeTypeVideoGen,
+		Title:     "非法模型",
+		Position:  entity.Position{X: 100, Y: 100},
+		Params: entity.NodeParams{
+			VideoGen: &entity.VideoGenParams{Model: "not-in-whitelist"},
+		},
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for invalid videoGen model on AddNode, got %v", err)
+	}
+
+	p1, err := service.AddNode(ctx, AddNodeInput{
+		ProjectID: p0.ID,
+		Type:      valueobject.NodeTypeVideoGen,
+		Title:     "视频源",
+		Position:  entity.Position{X: 100, Y: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	videoID := p1.Nodes[len(p1.Nodes)-1].ID
+
+	if _, err := service.UpdateNodeParams(ctx, videoID, "视频源", entity.NodeParams{
+		VideoGen: &entity.VideoGenParams{
+			Model:       "doubao-seedance-1-5-pro-251215",
+			DurationSec: 30,
+		},
+	}, p0.ID); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for 30s on 1.5 pro, got %v", err)
+	}
+
+	vArt, err := store.Put(ctx, []byte(`{"schemaVersion":1,"kind":"video_asset","mediaArtifactId":"sha256:vid1","provider":"seedance","model":"doubao-seedance-1-5-pro-251215","providerTaskId":"cgt-1","taskId":"mt_v1","prompt":"cat","resolution":"720p","aspectRatio":"16:9","requestedDurationSec":5,"stream":{"formatName":"mp4","durationMs":5000,"sizeBytes":1024,"video":{"codec":"h264","width":1280,"height":720,"durationMs":5000}},"createdAt":"2026-11-29T00:00:00Z"}`), entity.ArtifactMeta{
+		Kind: valueobject.OutputKindVideoAsset, NodeID: videoID, CreatedAt: "2026-11-29T00:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.CommitNodeAssetVersion(ctx, CommitAssetVersionInput{
+		ProjectID: p0.ID, NodeID: videoID, TaskID: "mt_v1", ManifestArtifactID: vArt.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	imgArt, err := store.Put(ctx, []byte(`{"schemaVersion":1,"kind":"image_asset","mediaArtifactId":"sha256:img1","sourceMode":"extract_frame","format":"png","mimeType":"image/png","width":1280,"height":720,"sizeBytes":512,"sourceNodeId":"`+videoID+`","sourceVideoVersion":1,"sourceVideoAssetId":"sha256:vid1","extractMode":"last","createdAt":"2026-11-29T00:00:01Z"}`), entity.ArtifactMeta{
+		Kind: valueobject.OutputKindImageAsset, NodeID: videoID, CreatedAt: "2026-11-29T00:00:01Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, img1, next1, err := service.CommitExtractedFrameChain(ctx, CommitFrameChainInput{
+		ProjectID: p0.ID, VideoNodeID: videoID, SourceVideoVersion: 1, TaskID: "mt_f1", ManifestArtifactID: imgArt.ID, CreateNextVideoGen: true,
+	})
+	if err != nil || next1 == nil {
+		t.Fatal(err)
+	}
+	_, img2, next2, err := service.CommitExtractedFrameChain(ctx, CommitFrameChainInput{
+		ProjectID: p0.ID, VideoNodeID: videoID, SourceVideoVersion: 1, TaskID: "mt_f2", ManifestArtifactID: imgArt.ID, CreateNextVideoGen: true,
+	})
+	if err != nil || next2 == nil {
+		t.Fatal(err)
+	}
+	if img1.Position == img2.Position || next1.Position == next2.Position {
+		t.Fatalf("expected non-overlapping positions on repeated frame chain: img1=%+v img2=%+v next1=%+v next2=%+v", img1.Position, img2.Position, next1.Position, next2.Position)
+	}
+}

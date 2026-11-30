@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"audio-ui/internal/domain/port"
 	"audio-ui/internal/domain/valueobject"
@@ -192,5 +193,71 @@ func TestDownloaderEnforcesHTTPSAndStreams(t *testing.T) {
 	}
 	if buf.String() != "video-bytes" {
 		t.Fatalf("downloaded = %q", buf.String())
+	}
+}
+
+func TestFormatHTTPErrorRedactsAcrossBoundaryAndPreservesUTF8(t *testing.T) {
+	const apiKey = "sk-boundary-secret-token-99887766"
+	body := strings.Repeat("中文", 85) + apiKey + "尾部说明"
+	formatted := formatHTTPError(http.StatusBadRequest, []byte(body), apiKey)
+	if strings.Contains(formatted, "sk-boundary") || strings.Contains(formatted, apiKey) {
+		t.Fatalf("formatted error leaked api key prefix: %s", formatted)
+	}
+	if !strings.Contains(formatted, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in %s", formatted)
+	}
+	if !utf8.ValidString(formatted) {
+		t.Fatalf("formatted error has invalid utf8: %q", formatted)
+	}
+}
+
+func TestProviderPollTransientVsPermanentAndChunkedLimit(t *testing.T) {
+	ctx := context.Background()
+	const apiKey = "test-key"
+
+	statusSeq := []int{http.StatusBadGateway, http.StatusTooManyRequests, http.StatusBadRequest}
+	idx := 0
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Host == "cdn.example.com" {
+				return &http.Response{
+					StatusCode:    http.StatusOK,
+					ContentLength: -1,
+					Body:          io.NopCloser(strings.NewReader("0123456789ABCDEF")),
+					Header:        make(http.Header),
+				}, nil
+			}
+			code := statusSeq[idx]
+			idx++
+			return &http.Response{
+				StatusCode: code,
+				Body:       io.NopCloser(strings.NewReader("err")),
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+	provider := NewProvider(Options{
+		BaseURL:    "https://ark.mock.local/api/v3",
+		HTTPClient: client,
+		Secrets:    stubSecretStore{key: apiKey},
+	})
+
+	if _, err := provider.Poll(ctx, "cgt-1"); !errors.Is(err, port.ErrVideoTransient) || !errors.Is(err, port.ErrVideoPollFailed) {
+		t.Fatalf("expected ErrVideoTransient + ErrVideoPollFailed for 502, got %v", err)
+	}
+	if _, err := provider.Poll(ctx, "cgt-1"); !errors.Is(err, port.ErrVideoTransient) {
+		t.Fatalf("expected ErrVideoTransient for 429, got %v", err)
+	}
+	if _, err := provider.Poll(ctx, "cgt-1"); errors.Is(err, port.ErrVideoTransient) {
+		t.Fatalf("expected non-transient error for 400, got %v", err)
+	}
+
+	dl := NewDownloader(DownloaderOptions{HTTPClient: client, MaxBytes: 8})
+	err := dl.Download(ctx, "https://cdn.example.com/chunked.mp4", func(r io.Reader) error {
+		_, copyErr := io.Copy(io.Discard, r)
+		return copyErr
+	})
+	if !errors.Is(err, port.ErrMediaTooLarge) {
+		t.Fatalf("expected ErrMediaTooLarge for chunked overflow, got %v", err)
 	}
 }
