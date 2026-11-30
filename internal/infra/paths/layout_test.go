@@ -45,6 +45,15 @@ func TestResolveFromExecutable(t *testing.T) {
 	if layout.RuntimeDir != filepath.Join(root, "runtime") {
 		t.Fatalf("RuntimeDir = %q", layout.RuntimeDir)
 	}
+	if layout.ToolsDir != filepath.Join(root, "tools") {
+		t.Fatalf("ToolsDir = %q", layout.ToolsDir)
+	}
+	if layout.FFmpegDir != filepath.Join(root, "tools", "ffmpeg") {
+		t.Fatalf("FFmpegDir = %q", layout.FFmpegDir)
+	}
+	if layout.SecretsFile != filepath.Join(root, "data", "secrets.dpapi") {
+		t.Fatalf("SecretsFile = %q", layout.SecretsFile)
+	}
 	if layout.BackupDir != filepath.Join(root, "data", "backup", "m1") {
 		t.Fatalf("BackupDir = %q", layout.BackupDir)
 	}
@@ -100,6 +109,9 @@ func TestEnsureCreatesWritableDirectories(t *testing.T) {
 			t.Fatalf("directory %s missing: %v", dir, err)
 		}
 	}
+	if _, err := os.Stat(layout.ToolsDir); !os.IsNotExist(err) {
+		t.Fatalf("Ensure should not create ToolsDir %s, err=%v", layout.ToolsDir, err)
+	}
 }
 
 func TestEnsureRejectsFileInPlaceOfDirectory(t *testing.T) {
@@ -130,6 +142,9 @@ func layoutFor(root string) valueobject.Layout {
 		ConfigFile:   filepath.Join(dataDir, "config.json"),
 		ProjectsDir:  filepath.Join(dataDir, "projects"),
 		RuntimeDir:   filepath.Join(root, "runtime"),
+		ToolsDir:     filepath.Join(root, "tools"),
+		FFmpegDir:    filepath.Join(root, "tools", "ffmpeg"),
+		SecretsFile:  filepath.Join(dataDir, "secrets.dpapi"),
 		BackupDir:    filepath.Join(dataDir, "backup", "m1"),
 	}
 }

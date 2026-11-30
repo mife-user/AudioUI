@@ -2,11 +2,45 @@ package entity
 
 import (
 	"fmt"
+	"strings"
 
 	"audio-ui/internal/domain/valueobject"
 )
 
-// Validate applies the project-version-specific graph, provenance, and Script-version rules.
+// TargetSupportsEdgeRole reports whether a target node type accepts the given edgeRole.
+func TargetSupportsEdgeRole(targetType valueobject.NodeType, role valueobject.EdgeRole) bool {
+	if !targetType.Valid() || !role.Valid() {
+		return false
+	}
+	if role == valueobject.EdgeRoleDefault {
+		return true
+	}
+	switch targetType {
+	case valueobject.NodeTypeVideoGen:
+		switch role {
+		case valueobject.EdgeRolePrompt,
+			valueobject.EdgeRoleFirstFrame,
+			valueobject.EdgeRoleLastFrame,
+			valueobject.EdgeRoleReferenceImage,
+			valueobject.EdgeRoleReferenceAudio,
+			valueobject.EdgeRoleReferenceVideo:
+			return true
+		}
+	case valueobject.NodeTypeImageGen:
+		switch role {
+		case valueobject.EdgeRolePrompt, valueobject.EdgeRoleReferenceImage:
+			return true
+		}
+	case valueobject.NodeTypeVideoCompose:
+		switch role {
+		case valueobject.EdgeRoleTimelineClip, valueobject.EdgeRoleAudioTrack:
+			return true
+		}
+	}
+	return false
+}
+
+// Validate applies the project-version-specific graph, provenance, and version rules.
 func (g *Graph) Validate() error {
 	if g.project.Version >= valueobject.DAGProjectVersion {
 		return g.validateDAG()
@@ -16,6 +50,9 @@ func (g *Graph) Validate() error {
 	}
 	outputs := make(map[string]int)
 	for _, node := range g.project.Nodes {
+		if node.Type.IsMultimodal() || len(node.AssetVersions) != 0 {
+			return fmt.Errorf("%w: multimodal node %s requires project v%d", ErrGraphInvalid, node.ID, valueobject.MultimodalDAGProjectVersion)
+		}
 		if node.ParentCandidate != nil {
 			return fmt.Errorf("%w: parentCandidate is not supported", ErrGraphInvalid)
 		}
@@ -77,6 +114,9 @@ func (g *Graph) validateDAG() error {
 		if !node.Type.Valid() {
 			return fmt.Errorf("%w: node %s has invalid type %q", ErrGraphInvalid, node.ID, node.Type)
 		}
+		if g.project.Version < valueobject.MultimodalDAGProjectVersion && node.Type.IsMultimodal() {
+			return fmt.Errorf("%w: multimodal node %s requires project v%d", ErrGraphInvalid, node.ID, valueobject.MultimodalDAGProjectVersion)
+		}
 		if node.Parent != "" || node.ParentCandidate != nil {
 			return fmt.Errorf("%w: node %s contains a legacy parent", ErrGraphInvalid, node.ID)
 		}
@@ -95,7 +135,7 @@ func (g *Graph) validateDAG() error {
 			if !ok || topic.Type != valueobject.NodeTypeTopic {
 				return fmt.Errorf("%w: candidate %s has invalid source topic", ErrGraphInvalid, node.ID)
 			}
-			if g.project.Version >= valueobject.ProjectFileVersion {
+			if g.project.Version >= valueobject.VersionedDAGProjectVersion {
 				if source.Round <= 0 || source.RunID == "" {
 					return fmt.Errorf("%w: candidate %s has incomplete batch source", ErrGraphInvalid, node.ID)
 				}
@@ -124,18 +164,28 @@ func (g *Graph) validateDAG() error {
 		} else if node.CandidateSource != nil {
 			return fmt.Errorf("%w: non-candidate node %s has a candidate source", ErrGraphInvalid, node.ID)
 		}
-		if node.Type != valueobject.NodeTypeScript && len(node.ScriptVersions) != 0 {
-			return fmt.Errorf("%w: non-script node %s has script versions", ErrGraphInvalid, node.ID)
-		}
-		for i, version := range node.ScriptVersions {
-			if version.N != i+1 || version.ArtifactID == "" || version.RunID == "" {
-				return fmt.Errorf("%w: script node %s has invalid version %d", ErrGraphInvalid, node.ID, i+1)
+		if g.project.Version < valueobject.MultimodalDAGProjectVersion {
+			if node.Type != valueobject.NodeTypeScript && len(node.ScriptVersions) != 0 {
+				return fmt.Errorf("%w: non-script node %s has script versions", ErrGraphInvalid, node.ID)
 			}
+			for i, version := range node.ScriptVersions {
+				if version.N != i+1 || version.ArtifactID == "" || version.RunID == "" {
+					return fmt.Errorf("%w: script node %s has invalid version %d", ErrGraphInvalid, node.ID, i+1)
+				}
+			}
+			if len(node.AssetVersions) != 0 {
+				return fmt.Errorf("%w: asset versions require project v%d", ErrGraphInvalid, valueobject.MultimodalDAGProjectVersion)
+			}
+		} else if err := validateNodeOutputVersions(node); err != nil {
+			return err
 		}
 	}
 
-	type endpoints struct{ source, target string }
-	seenPairs := make(map[endpoints]bool, len(g.project.Edges))
+	type slotEndpoints struct {
+		source, port, target string
+		role                 valueobject.EdgeRole
+	}
+	seenSlots := make(map[slotEndpoints]bool, len(g.project.Edges))
 	candidateSources := make(map[string]int)
 	indegree := make(map[string]int, len(g.nodes))
 	for _, edge := range g.project.Edges {
@@ -150,21 +200,59 @@ func (g *Graph) validateDAG() error {
 		if source.ID == target.ID {
 			return fmt.Errorf("%w: edge %s is a self connection", ErrGraphInvalid, edge.ID)
 		}
-		pair := endpoints{source.ID, target.ID}
-		if seenPairs[pair] {
-			return fmt.Errorf("%w: duplicate edge %s → %s", ErrGraphInvalid, source.ID, target.ID)
+		if edge.SourcePort != "" && strings.TrimSpace(edge.SourcePort) != edge.SourcePort {
+			return fmt.Errorf("%w: edge %s sourcePort has whitespace", ErrGraphInvalid, edge.ID)
 		}
-		seenPairs[pair] = true
-		if g.project.Version >= valueobject.ProjectFileVersion {
-			if source.Type == valueobject.NodeTypeScript {
-				if edge.Kind != EdgeKindConnection || edge.ScriptVersion < 0 || edge.ScriptVersion > len(source.ScriptVersions) {
-					return fmt.Errorf("%w: edge %s has an invalid Script version", ErrGraphInvalid, edge.ID)
-				}
-			} else if edge.ScriptVersion != 0 {
-				return fmt.Errorf("%w: non-Script edge %s has a Script version", ErrGraphInvalid, edge.ID)
+		sourcePort := edge.NormalizedSourcePort()
+		if err := valueobject.ValidateEdgePort(sourcePort); err != nil {
+			return fmt.Errorf("%w: edge %s sourcePort: %v", ErrGraphInvalid, edge.ID, err)
+		}
+		role := edge.NormalizedRole()
+		if !role.Valid() {
+			return fmt.Errorf("%w: edge %s has invalid edgeRole %q", ErrGraphInvalid, edge.ID, edge.EdgeRole)
+		}
+		if g.project.Version >= valueobject.MultimodalDAGProjectVersion {
+			if edge.Kind == EdgeKindCandidateSource && (sourcePort != valueobject.DefaultEdgePort || role != valueobject.EdgeRoleDefault || edge.SourceVersion != 0) {
+				return fmt.Errorf("%w: candidate source edge %s cannot specify slot or version", ErrGraphInvalid, edge.ID)
 			}
-		} else if edge.ScriptVersion != 0 {
-			return fmt.Errorf("%w: legacy edge %s has a Script version", ErrGraphInvalid, edge.ID)
+			if !TargetSupportsEdgeRole(target.Type, role) {
+				return fmt.Errorf("%w: target %s (%s) does not support edgeRole %q", ErrGraphInvalid, target.ID, target.Type, role)
+			}
+			if role != valueobject.EdgeRoleDefault && !ValidateEdgeSlotCompatibility(source.Type, target.Type, role) {
+				return fmt.Errorf("%w: source %s (%s) cannot connect to %s (%s) slot %q", ErrGraphInvalid, source.ID, source.Type, target.ID, target.Type, role)
+			}
+			key := slotEndpoints{source: source.ID, port: sourcePort, target: target.ID, role: role}
+			if seenSlots[key] {
+				return fmt.Errorf("%w: duplicate slot edge %s:%s → %s (%s)", ErrGraphInvalid, source.ID, sourcePort, target.ID, role)
+			}
+			seenSlots[key] = true
+			if count, versioned := source.OutputVersionCount(); versioned {
+				if edge.Kind != EdgeKindConnection || edge.SourceVersion < 0 || edge.SourceVersion > count {
+					return fmt.Errorf("%w: edge %s has an invalid source version", ErrGraphInvalid, edge.ID)
+				}
+			} else if edge.SourceVersion != 0 {
+				return fmt.Errorf("%w: non-versioned edge %s has a source version", ErrGraphInvalid, edge.ID)
+			}
+		} else {
+			if sourcePort != valueobject.DefaultEdgePort || role != valueobject.EdgeRoleDefault {
+				return fmt.Errorf("%w: legacy edge %s cannot specify slot fields", ErrGraphInvalid, edge.ID)
+			}
+			key := slotEndpoints{source: source.ID, port: valueobject.DefaultEdgePort, target: target.ID, role: valueobject.EdgeRoleDefault}
+			if seenSlots[key] {
+				return fmt.Errorf("%w: duplicate edge %s → %s", ErrGraphInvalid, source.ID, target.ID)
+			}
+			seenSlots[key] = true
+			if g.project.Version >= valueobject.VersionedDAGProjectVersion {
+				if source.Type == valueobject.NodeTypeScript {
+					if edge.Kind != EdgeKindConnection || edge.SourceVersion < 0 || edge.SourceVersion > len(source.ScriptVersions) {
+						return fmt.Errorf("%w: edge %s has an invalid Script version", ErrGraphInvalid, edge.ID)
+					}
+				} else if edge.SourceVersion != 0 {
+					return fmt.Errorf("%w: non-Script edge %s has a Script version", ErrGraphInvalid, edge.ID)
+				}
+			} else if edge.SourceVersion != 0 {
+				return fmt.Errorf("%w: legacy edge %s has a Script version", ErrGraphInvalid, edge.ID)
+			}
 		}
 		switch edge.Kind {
 		case EdgeKindConnection:
@@ -195,10 +283,10 @@ func (g *Graph) validateDAG() error {
 		id := queue[0]
 		queue = queue[1:]
 		visited++
-		for _, childID := range g.children[id] {
-			indegree[childID]--
-			if indegree[childID] == 0 {
-				queue = append(queue, childID)
+		for _, outEdge := range g.outgoing[id] {
+			indegree[outEdge.TargetNodeID]--
+			if indegree[outEdge.TargetNodeID] == 0 {
+				queue = append(queue, outEdge.TargetNodeID)
 			}
 		}
 	}
@@ -267,6 +355,30 @@ func ValidateNodeConnection(parent, child Node) error {
 	if child.Type == valueobject.NodeTypeCandidate &&
 		(child.CandidateSource == nil || child.CandidateSource.TopicNodeID != parent.ID) {
 		return fmt.Errorf("%w: candidate source does not match topic %s", ErrNodeConnectionInvalid, parent.ID)
+	}
+	return nil
+}
+
+// validateNodeOutputVersions verifies immutable version list invariants for
+// Script and multimodal nodes in v6+ graphs and snapshots.
+func validateNodeOutputVersions(node Node) error {
+	if node.Type != valueobject.NodeTypeScript && len(node.ScriptVersions) != 0 {
+		return fmt.Errorf("%w: non-script node %s has script versions", ErrGraphInvalid, node.ID)
+	}
+	for i, version := range node.ScriptVersions {
+		if version.N != i+1 || version.ArtifactID == "" || version.RunID == "" {
+			return fmt.Errorf("%w: script node %s has invalid version %d", ErrGraphInvalid, node.ID, i+1)
+		}
+	}
+	if !node.Type.IsMultimodal() && len(node.AssetVersions) != 0 {
+		return fmt.Errorf("%w: non-multimodal node %s has asset versions", ErrGraphInvalid, node.ID)
+	}
+	for i, version := range node.AssetVersions {
+		trimmedArtifact := strings.TrimSpace(version.ArtifactID)
+		if version.N != i+1 || trimmedArtifact == "" || version.ArtifactID != trimmedArtifact ||
+			(strings.TrimSpace(version.RunID) == "" && strings.TrimSpace(version.TaskID) == "") {
+			return fmt.Errorf("%w: multimodal node %s has invalid asset version %d", ErrGraphInvalid, node.ID, i+1)
+		}
 	}
 	return nil
 }

@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as entity$0 from "../domain/entity/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as valueobject$0 from "../domain/valueobject/models.js";
 
 export interface AddNodeRequest {
     "projectId": string;
@@ -27,6 +30,14 @@ export interface CLIStatusDTO {
     "path": string;
     "version": string;
     "error": string;
+}
+
+export interface ConnectRequest {
+    "projectId": string;
+    "sourceNodeId": string;
+    "sourcePort": string;
+    "targetNodeId": string;
+    "edgeRole": valueobject$0.EdgeRole;
 }
 
 export interface EnvironmentDTO {
@@ -58,6 +69,8 @@ export interface ReconnectTargetRequest {
     "projectId": string;
     "expectedEdge": entity$0.Edge;
     "targetNodeId": string;
+    "sourcePort"?: string;
+    "edgeRole"?: valueobject$0.EdgeRole;
 }
 
 export interface WebView2StatusDTO {

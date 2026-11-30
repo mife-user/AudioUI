@@ -4,12 +4,12 @@
 
 ## 项目速览
 
-AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：基于 Go v5 显式边 DAG 与本地 Agent/MCP 运行时，已验收 M2 本地脚本与画布交互基础，当前围绕 RM-020 推进「生成式视频节点（如 Seedance）+ 音频时间戳对齐 + Web 声明式帧组件合成与自检闭环 + 工作台内一键输出完整 MP4」方案。
+AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：工程格式已演进为 Go v6 多模态显式边 DAG（搭配本地 Agent/MCP 运行时），已验收 M2 本地脚本与画布交互基础，当前围绕 RM-020 推进「生成式视频节点（如 Seedance）+ 音频时间戳对齐 + Web 声明式帧组件合成与自检闭环 + 工作台内一键输出完整 MP4」方案。
 
 - 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收，整体状态以[路线图](docs/dev/roadmap.md)为准，任务详情见 [M2 阶段手册](docs/plans/stages/M2/m2-workplan.md)。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；RM-020 视频工作台分阶段方案草案已沉淀至 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md)（5 项核心方向及 `V1-1` 工程格式 v6 持久化字段契约已由用户确认，其余细则待评审，尚未实现代码）；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
+- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）与按用户指令推进的 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 探测/抽帧、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展）已完成代码与离线自检、**均待用户验收**（分别见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`、`docs/dev/evidence/v1-2-media-cas-ffmpeg.md`），`V1-3` 及后续模块尚未实现；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
 
 ## 开工前必读
 
@@ -45,7 +45,7 @@ internal/agenthost/              Windows stdio 代理、隐藏窗口、Job Objec
 internal/domain/{entity,valueobject,event,port}
 internal/service/{project,workflow,run,context,system,permission,...}
 internal/handler/                Wails 绑定：参数转换与错误映射
-internal/infra/{paths,environment,logging,winmsg,persistence,eventbus,audit,workspace}
+internal/infra/{paths,environment,ffmpeg,logging,winmsg,persistence,eventbus,audit,workspace}
 internal/infra/agent/{claudecli,mcp}
 internal/app/                    生命周期、窗口、单实例、自检、Agent 组装
 frontend/src/{api,ui,stores,hooks,styles,...}
@@ -106,13 +106,13 @@ wails3 build
 不要用 `go test ./...`：`frontend/node_modules` 里有第三方 Go 包，会被误扫。新增 Go 包时同步扩展 `. ./internal/...` 的范围。
 
 开发：`wails3 dev`（Taskfile 会设置 `AUDIOUI_HOME` 指向仓库根）。生产：`bin/audio-ui.exe`。
-诊断：`bin/audio-ui.exe --version`、`bin/audio-ui.exe --self-check`。
+诊断：`bin/audio-ui.exe --version`、`bin/audio-ui.exe --self-check`（输出目录、CLI、WebView2 及 `tools/ffmpeg` / PATH FFmpeg 探测结果至 `logs/self-check.json`）。
 环境变量：`AUDIOUI_HOME` 覆盖便携根目录；`AUDIOUI_LOG_STDERR=1` 同时把日志写到 stderr；`AUDIOUI_CLAUDE_PATH` 覆盖原生 Claude CLI 路径。它们都是诊断/开发用途。
 Agent 前提：只使用原生 `claude.exe`（拒绝 `.cmd`），默认复用现有 `~/.claude` profile，以 `--setting-sources=user` 加载用户级 settings（凭据、hooks、供应商切换器如 cc-switch）；项目/本地 settings 与项目 AGENTS.md 不加载。Agent 凭据属适配器例外。M2 起每次节点执行启动一次性运行，App 从 topic 根 → 目标节点路径构建上下文（含该路径所选候选），运行之间不共享 Agent 记忆，不使用 resume；`PromptDock` 已删除，执行入口只来自节点与待处理卡，控制台内不得加提示词输入框。上下文预算 `config.json` 的 `contextTokenBudget` 默认 1,000,000 tokens。
 
 ## 领域不变量
 
-> 工程格式 U16 实现目标为 v5：显式边携带 Script 来源版本，候选来源含 run ID；Agent v4 快照冻结逐边版本和唯一输出目标。当前实现状态以路线图为准。U14 图结构、U15 无 Topic/DAG 运行、输入合并和隔离工作区已通过自动化与用户界面验收；M2 历史验收事实保留。
+> 工程格式历史上 U16 实现目标为 v5：显式边携带 Script 来源版本，候选来源含 run ID；Agent v4 快照冻结逐边版本和唯一输出目标。U14 图结构、U15 无 Topic/DAG 运行、输入合并和隔离工作区及 U16 已通过自动化与用户界面验收；M2 历史验收事实保留。**现行工程持久化格式已升级为 v6**（`V1-1` 已实现待用户验收）：边统一采用 `sourcePort + edgeRole + sourceVersion`（移除 `scriptVersion`），多模态节点采用 `assetVersions`；当前实现状态以路线图为准。
 
 实现任何功能时都不得破坏：
 
@@ -144,11 +144,11 @@ Agent 前提：只使用原生 `claude.exe`（拒绝 `.cmd`），默认复用现
 
 ## M2-11～13 本地脚本目标约束（M2-11B 已验收（2026-11-06）；目标闭环未完成）
 
-- 节点类型为 `topic`、`candidate`、`prompt`、`agent`、`script`。M2-11B 历史连接矩阵为 `topic → candidate`（仅应用生成）、`candidate → prompt`、`prompt → agent`、`agent → script`、`script → prompt`；自 v4/U14 起普通连接不再受该矩阵限制，见上方领域不变量与 ADR-030。Go 命令层是连接/改挂合法性的唯一真相。
+- 当前节点类型包含既有 5 类（`topic`、`candidate`、`prompt`、`agent`、`script`）与 V1-1 新增 6 类多模态节点（`storyboard`、`image`、`image_gen`、`audio`、`video_gen`、`video_compose`）。M2-11B 历史连接矩阵为 `topic → candidate`（仅应用生成）、`candidate → prompt`、`prompt → agent`、`agent → script`、`script → prompt`；自 v4/U14 起普通连接不再受该矩阵限制（多模态具名槽位边按 V1-1 角色兼容性校验），见上方领域不变量与 ADR-030。Go 命令层是连接/改挂合法性的唯一真相。
 - topic 的有效 `topics` reply 复用现有 `ValidateStructuredPayload`，应用原子保存 artifact 并生成 candidate 节点；来源身份固定为 artifactId + 0 基索引。topic 生成候选后锁定内容/执行。
 - prompt 只保存任务与约束，不独立运行；Agent 是本地运行入口，可在无活动运行锁时再次执行。每次发送冻结路径、候选来源、提示词、输出绑定及 `script@1` 契约；改挂后新运行重建快照，旧运行/结果来源不随图变化。
 - Agent 仅能提交受限 `reply`：无指定输出时合法 script 结果自动建节点；指定空 Script 自动接收；已有版本则建立绑定基准版本的待确认结果，确认后追加、不覆盖旧 artifact，取消不改旧版本。错误/过期/越权 reply 不改图；提交成功不自动运行下游。
-- 新工程 `project.json` v5；v1～v4 开发工程不迁移，返回 `UNSUPPORTED_VERSION`，不阻断有效工程列表/新建/打开。M1 导入直接创建当前格式。用户指定的 `bin` 旧工程仅按 M2-11B 执行一次性手工清理，不写应用启动删除逻辑；`bin` 外旧工程不删除、不自动迁移。
+- 当前新工程 `project.json` 已升级为 **v6**（历史上 U16 使用 v5）；`v1～v5` 开发工程不迁移，返回 `UNSUPPORTED_VERSION`，不阻断有效工程列表/新建/打开。v6 中边统一采用 `sourcePort + edgeRole + sourceVersion`（移除 `scriptVersion`），多模态节点采用 `assetVersions`。M1 导入直接创建当前格式。用户指定的 `bin` 旧工程仅按 M2-11B 执行一次性手工清理，不写应用启动删除逻辑；`bin` 外旧工程不删除、不自动迁移。
 - M2-11B 阶段限制：工程 v2 与 Go 图领域校验已实现，并于 2026-11-06 通过用户验收；当时仅开放 topic 运行入口。M2-11C 已于 2026-11-07 验收发送快照、上下文与运行授权；M2-11D 已实现 Candidate 原子生成和受限 Script reply 事务，并于 2026-11-07 通过用户验收；新模型工作台留给 M2-12A。当前 Prompt 不可独立运行，Agent 可作为本地入口运行；不得将此描述为完整脚本闭环。
 - 旧 `ParentCandidate` 字段仅为现有 RPC/UI DTO 过渡保留；v2 图校验拒绝非空值，v2 工程序列化省略该字段。`Graph.ValidateForest()` 仅供尚未迁移的旧上下文构建器和旧候选只读查询使用；工程持久化与图写命令必须使用严格 `Graph.Validate()`。
 - M2-11～13 任务状态见 [M2 阶段手册](docs/plans/stages/M2/m2-workplan.md)；M2 整体状态以路线图为准。

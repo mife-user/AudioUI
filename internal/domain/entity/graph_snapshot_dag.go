@@ -47,6 +47,9 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 		if !exists {
 			return RunExecutionSnapshot{}, fmt.Errorf("%w: input source not found", ErrGraphInvalid)
 		}
+		if edge.NormalizedSourcePort() != valueobject.DefaultEdgePort || edge.NormalizedRole() != valueobject.EdgeRoleDefault {
+			return RunExecutionSnapshot{}, fmt.Errorf("%w: agent inputs require default slot, got %s/%q", ErrRunGraphUnsupported, edge.NormalizedSourcePort(), edge.NormalizedRole())
+		}
 		role := InputRoleForNodeType(source.Type)
 		if role == "" {
 			return RunExecutionSnapshot{}, fmt.Errorf("%w: %s cannot be an Agent input", ErrRunGraphUnsupported, source.Type)
@@ -86,9 +89,15 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 					continue
 				}
 			} else if edge.Kind == EdgeKindConnection {
+				if edge.NormalizedSourcePort() != valueobject.DefaultEdgePort || edge.NormalizedRole() != valueobject.EdgeRoleDefault {
+					return fmt.Errorf("%w: agent ancestor inputs require default slot, got %s/%q", ErrRunGraphUnsupported, edge.NormalizedSourcePort(), edge.NormalizedRole())
+				}
 				source, _ := g.Node(edge.SourceNodeID)
 				if source.Type == valueobject.NodeTypeTopic {
 					return fmt.Errorf("%w: Topic inputs must use a generated Candidate", ErrRunGraphUnsupported)
+				}
+				if source.Type.IsMultimodal() {
+					return fmt.Errorf("%w: %s cannot be an Agent ancestor input", ErrRunGraphUnsupported, source.Type)
 				}
 			}
 			inputEdgeSet[edge.ID] = edge
@@ -136,20 +145,23 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 	inputEdges := make([]Edge, 0, len(inputEdgeSet))
 	for _, edge := range g.project.Edges {
 		if _, exists := inputEdgeSet[edge.ID]; exists {
+			if g.project.Version >= valueobject.MultimodalDAGProjectVersion {
+				edge = edge.WithDefaults()
+			}
 			inputEdges = append(inputEdges, edge)
 		}
 	}
-	if g.project.Version >= valueobject.ProjectFileVersion {
+	if g.project.Version >= valueobject.VersionedDAGProjectVersion {
 		for _, edge := range inputEdges {
 			source, _ := g.Node(edge.SourceNodeID)
 			if source.Type != valueobject.NodeTypeScript {
 				continue
 			}
-			if edge.ScriptVersion <= 0 {
+			if edge.SourceVersion <= 0 {
 				return RunExecutionSnapshot{}, fmt.Errorf("%w: Script %s 的输入连接尚未绑定版本", ErrScriptVersionUnbound, source.ID)
 			}
-			if edge.ScriptVersion > len(source.ScriptVersions) {
-				return RunExecutionSnapshot{}, fmt.Errorf("%w: Script %s 不存在 v%d", ErrRunGraphUnsupported, source.ID, edge.ScriptVersion)
+			if edge.SourceVersion > len(source.ScriptVersions) {
+				return RunExecutionSnapshot{}, fmt.Errorf("%w: Script %s 不存在 v%d", ErrRunGraphUnsupported, source.ID, edge.SourceVersion)
 			}
 		}
 	}
@@ -159,7 +171,7 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 	var output *Node
 	var outputNode *Node
 	var outputEdge *Edge
-	if g.project.Version >= valueobject.ProjectFileVersion {
+	if g.project.Version >= valueobject.VersionedDAGProjectVersion {
 		var scriptChildren []*Node
 		for _, childID := range g.children[nodeID] {
 			child, _ := g.Node(childID)
@@ -193,7 +205,12 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 				return RunExecutionSnapshot{}, err
 			}
 			outputBinding = RunOutputBinding{Bound: true, Mode: mode, NodeID: outputID, ParentNodeID: target.ID}
-			outputEdge = &Edge{ID: edgeID, SourceNodeID: target.ID, TargetNodeID: outputID, Kind: EdgeKindConnection}
+			edge := Edge{ID: edgeID, SourceNodeID: target.ID, TargetNodeID: outputID, Kind: EdgeKindConnection}
+			if g.project.Version >= valueobject.MultimodalDAGProjectVersion {
+				edge.SourcePort = valueobject.DefaultEdgePort
+				edge.EdgeRole = valueobject.EdgeRoleDefault
+			}
+			outputEdge = &edge
 		} else {
 			for _, child := range scriptChildren {
 				if options.OutputNodeID == "" || child.ID == options.OutputNodeID {
@@ -208,6 +225,9 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 			if !ok {
 				return RunExecutionSnapshot{}, fmt.Errorf("%w: Script 输出连接不存在", ErrGraphInvalid)
 			}
+			if edge.Kind != EdgeKindConnection || edge.NormalizedSourcePort() != valueobject.DefaultEdgePort || edge.NormalizedRole() != valueobject.EdgeRoleDefault {
+				return RunExecutionSnapshot{}, fmt.Errorf("%w: Script 输出连接必须为默认连接槽位", ErrRunGraphUnsupported)
+			}
 			outputBinding = RunOutputBinding{Bound: true, Mode: mode, NodeID: output.ID, ParentNodeID: target.ID}
 			if len(output.ScriptVersions) > 0 {
 				latest := output.ScriptVersions[len(output.ScriptVersions)-1]
@@ -216,6 +236,9 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 			}
 			frozen := output.Clone()
 			outputNode = &frozen
+			if g.project.Version >= valueobject.MultimodalDAGProjectVersion {
+				edge = edge.WithDefaults()
+			}
 			outputEdge = &edge
 		}
 	} else {
@@ -243,7 +266,7 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 	}
 
 	snapshotVersion := 3
-	if g.project.Version >= valueobject.ProjectFileVersion {
+	if g.project.Version >= valueobject.VersionedDAGProjectVersion {
 		snapshotVersion = 4
 	}
 	snapshot := RunExecutionSnapshot{
@@ -268,7 +291,7 @@ func (g *Graph) snapshotDAGInputsForRunWithOptions(nodeID string, options RunSta
 					if edge.SourceNodeID != node.ID {
 						continue
 					}
-					version := node.ScriptVersions[edge.ScriptVersion-1]
+					version := node.ScriptVersions[edge.SourceVersion-1]
 					snapshot.Artifacts = append(snapshot.Artifacts, RunArtifactReference{
 						NodeID: node.ID, EdgeID: edge.ID, ArtifactID: version.ArtifactID,
 						Kind: valueobject.OutputKindScript, Version: version.N,

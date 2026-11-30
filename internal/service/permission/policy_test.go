@@ -34,6 +34,9 @@ func TestPolicyTiers(t *testing.T) {
 		{"Bash", map[string]any{"command": "cat ~/.ssh/id_rsa"}, port.PolicyDeny},
 		{"Bash", map[string]any{"command": "cat C:/Users/asus/.ssh/id_rsa"}, port.PolicyDeny},
 		{"Bash", map[string]any{"command": "cat runtime/secret"}, port.PolicyDeny},
+		{"Bash", map[string]any{"command": "tools/ffmpeg/ffmpeg.exe -version"}, port.PolicyDeny},
+		{"Bash", map[string]any{"command": "cat data/secrets.dpapi"}, port.PolicyDeny},
+		{"Bash", map[string]any{"command": "cat secrets.dpapi"}, port.PolicyDeny},
 		{"Bash", map[string]any{"command": "find . -fprintf C:/Users/asus/out.txt %p"}, port.PolicyDeny},
 		{"Bash", map[string]any{"command": "find . -fprintf out.txt %p"}, port.PolicyConfirm},
 		{"Bash", map[string]any{"command": "git branch -D important"}, port.PolicyConfirm},
@@ -120,6 +123,74 @@ func TestPolicyEnforcesRunScopedBuiltinFileTools(t *testing.T) {
 			}
 			if (tc.want == port.PolicyDeny) != (got.Tier == valueobject.PermissionHardDeny) {
 				t.Fatalf("Check(%s) tier = %s, decision = %s", tc.tool, got.Tier, got.Decision)
+			}
+		})
+	}
+}
+
+func TestPolicyBashQuoteWildcardAndFlagBypass(t *testing.T) {
+	root := t.TempDir()
+	guard, err := paths.NewGuard(root, filepath.Join(root, "workspace"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := &Policy{Paths: guard}
+	cases := []struct {
+		name    string
+		command string
+		want    port.PolicyDecision
+		tier    valueobject.PermissionTier
+	}{
+		// 引号包裹受保护路径或绝对路径 -> 直接 Deny (HardDeny)
+		{name: "single quoted secrets", command: "cat 'secrets.dpapi'", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "double quoted secrets", command: `cat "secrets.dpapi"`, want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "double quoted tools", command: `cat "tools/ffmpeg/ffmpeg.exe"`, want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "single quoted tools", command: "cat 'tools/ffmpeg/ffmpeg.exe'", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "quoted posix drive path", command: `cat "/c/Users/asus/.ssh/id_rsa"`, want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "single quoted posix drive path", command: "cat '/c/Users/asus/.ssh/id_rsa'", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "quoted root backslash path", command: `cat "\Windows\win.ini"`, want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+
+		// NTFS 末尾点/空格与 ADS 绕过 -> 直接 Deny (HardDeny)
+		{name: "trailing dot tools", command: "cat tools.", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "trailing dot secrets", command: "cat secrets.dpapi.", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "ads secrets", command: "cat secrets::$DATA", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "ads secrets dpapi", command: "cat secrets.dpapi::$DATA", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "ads normal file", command: "cat notes.md::$DATA", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "trailing dot normal file", command: "cat notes.md.", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+
+		// = 选项粘连绕过 -> 直接 Deny (HardDeny)
+		{name: "grep -f=secrets.dpapi", command: "grep -f=secrets.dpapi foo", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "rg --pre=tools/a", command: "rg --pre=tools/a", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "grep --file=secrets.dpapi.", command: "grep --file=secrets.dpapi. foo", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "grep --file=../escape", command: "grep --file=../escape foo", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "grep --file=notes.md::$DATA", command: "grep --file=notes.md::$DATA foo", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+
+		// 无 = 但含路径分隔符的选项 -> 越界 Deny 或 Confirm，绝不直通 Allow
+		{name: "flag -I../escape", command: "grep -I../escape foo", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "flag -f/etc/passwd", command: "grep -f/etc/passwd foo", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+		{name: "flag -Isteps/n_current/inc", command: "grep -Isteps/n_current/inc foo", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+		{name: "long flag with slash", command: "rg --custom/path foo", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+
+		// 安全路径上的引号与通配符 -> 进入 Confirm 而非 Allow
+		{name: "quoted safe file", command: `cat "notes.md"`, want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+		{name: "single quoted safe file", command: "cat 'notes.md'", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+		{name: "wildcard star", command: "ls *.md", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+		{name: "wildcard question", command: "ls notes?.md", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+		{name: "wildcard brackets", command: "grep [a-z] notes.md", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+
+		// 正常只读命令不受影响
+		{name: "ls -la", command: "ls -la", want: port.PolicyAllow, tier: valueobject.PermissionAutoAllow},
+		{name: "git status", command: "git status", want: port.PolicyAllow, tier: valueobject.PermissionAutoAllow},
+		{name: "cat notes.md", command: "cat notes.md", want: port.PolicyAllow, tier: valueobject.PermissionAutoAllow},
+		{name: "grep safe --file=notes.md", command: "grep --file=notes.md foo", want: port.PolicyAllow, tier: valueobject.PermissionAutoAllow},
+		{name: "find -fprintf local", command: "find . -fprintf out.txt %p", want: port.PolicyConfirm, tier: valueobject.PermissionConfirm},
+		{name: "git diff --output absolute", command: "git diff --output=C:/Users/asus/out.diff", want: port.PolicyDeny, tier: valueobject.PermissionHardDeny},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := policy.Check(context.Background(), "Bash", map[string]any{"command": tc.command})
+			if got.Decision != tc.want || got.Tier != tc.tier {
+				t.Fatalf("Check(Bash, %q) = %+v, want decision=%s tier=%s", tc.command, got, tc.want, tc.tier)
 			}
 		})
 	}

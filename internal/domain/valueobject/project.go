@@ -1,19 +1,63 @@
 package valueobject
 
-// NodeType is the closed set of node types supported by M2.
+// NodeType is the set of node types supported by the workflow graph.
 type NodeType string
 
 const (
-	NodeTypeTopic     NodeType = "topic"
-	NodeTypeCandidate NodeType = "candidate"
-	NodeTypePrompt    NodeType = "prompt"
-	NodeTypeAgent     NodeType = "agent"
-	NodeTypeScript    NodeType = "script"
+	NodeTypeTopic        NodeType = "topic"
+	NodeTypeCandidate    NodeType = "candidate"
+	NodeTypePrompt       NodeType = "prompt"
+	NodeTypeAgent        NodeType = "agent"
+	NodeTypeScript       NodeType = "script"
+	NodeTypeStoryboard   NodeType = "storyboard"
+	NodeTypeImage        NodeType = "image"
+	NodeTypeImageGen     NodeType = "image_gen"
+	NodeTypeAudio        NodeType = "audio"
+	NodeTypeVideoGen     NodeType = "video_gen"
+	NodeTypeVideoCompose NodeType = "video_compose"
 )
 
 func (t NodeType) Valid() bool {
 	switch t {
-	case NodeTypeTopic, NodeTypeCandidate, NodeTypePrompt, NodeTypeAgent, NodeTypeScript:
+	case NodeTypeTopic, NodeTypeCandidate, NodeTypePrompt, NodeTypeAgent, NodeTypeScript,
+		NodeTypeStoryboard, NodeTypeImage, NodeTypeImageGen, NodeTypeAudio, NodeTypeVideoGen, NodeTypeVideoCompose:
+		return true
+	default:
+		return false
+	}
+}
+
+func (t NodeType) IsMultimodal() bool {
+	switch t {
+	case NodeTypeStoryboard, NodeTypeImage, NodeTypeImageGen, NodeTypeAudio, NodeTypeVideoGen, NodeTypeVideoCompose:
+		return true
+	default:
+		return false
+	}
+}
+
+const DefaultEdgePort = "default"
+
+// EdgeRole identifies the target input slot role on a graph edge.
+type EdgeRole string
+
+const (
+	EdgeRoleDefault        EdgeRole = "default"
+	EdgeRolePrompt         EdgeRole = "prompt"
+	EdgeRoleFirstFrame     EdgeRole = "first_frame"
+	EdgeRoleLastFrame      EdgeRole = "last_frame"
+	EdgeRoleReferenceImage EdgeRole = "reference_image"
+	EdgeRoleReferenceAudio EdgeRole = "reference_audio"
+	EdgeRoleReferenceVideo EdgeRole = "reference_video"
+	EdgeRoleTimelineClip   EdgeRole = "timeline_clip"
+	EdgeRoleAudioTrack     EdgeRole = "audio_track"
+)
+
+func (r EdgeRole) Valid() bool {
+	switch r {
+	case EdgeRoleDefault, EdgeRolePrompt, EdgeRoleFirstFrame, EdgeRoleLastFrame,
+		EdgeRoleReferenceImage, EdgeRoleReferenceAudio, EdgeRoleReferenceVideo,
+		EdgeRoleTimelineClip, EdgeRoleAudioTrack:
 		return true
 	default:
 		return false
@@ -80,7 +124,9 @@ func (s PendingStatus) Valid() bool {
 
 const (
 	DAGProjectVersion             = 4
-	ProjectFileVersion            = 5
+	VersionedDAGProjectVersion    = 5
+	MultimodalDAGProjectVersion   = 6
+	ProjectFileVersion            = MultimodalDAGProjectVersion
 	RunsFileVersion               = 1
 	PendingFileVersion            = 1
 	PendingTransactionFileVersion = 1

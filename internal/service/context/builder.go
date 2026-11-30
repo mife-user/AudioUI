@@ -303,7 +303,7 @@ func inputHashes(input resolvedInput) (valueobject.ContextHashes, error) {
 }
 
 func outputContract(target targetSection, binding *entity.RunOutputBinding) []string {
-	if target.NodeType == valueobject.NodeTypeTopic && target.ProjectVersion >= valueobject.ProjectFileVersion {
+	if target.NodeType == valueobject.NodeTypeTopic && target.ProjectVersion >= valueobject.VersionedDAGProjectVersion {
 		contract := []string{
 			"只根据当前路径与任务工作；禁止直接修改工程图。",
 			"工作区文件仅提供逻辑路径与大小，不自动注入文件内容；二进制资源仅通过路径引用。",

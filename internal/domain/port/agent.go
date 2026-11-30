@@ -11,10 +11,11 @@ import (
 )
 
 var (
-	ErrTurnNotActive    = errors.New("TURN_NOT_ACTIVE")
-	ErrChainScopeDenied = errors.New("CHAIN_SCOPE_DENIED")
-	ErrArtifactNotFound = errors.New("ARTIFACT_NOT_FOUND")
-	ErrArtifactCorrupt  = errors.New("ARTIFACT_CORRUPT")
+	ErrTurnNotActive             = errors.New("TURN_NOT_ACTIVE")
+	ErrChainScopeDenied          = errors.New("CHAIN_SCOPE_DENIED")
+	ErrArtifactNotFound          = errors.New("ARTIFACT_NOT_FOUND")
+	ErrArtifactCorrupt           = errors.New("ARTIFACT_CORRUPT")
+	ErrArtifactBinaryNotReadable = errors.New("ARTIFACT_BINARY_NOT_READABLE")
 )
 
 type RunScope struct {

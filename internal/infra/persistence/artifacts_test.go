@@ -126,10 +126,34 @@ func TestArtifactStoreCorruptMeta(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "artifacts", strings.TrimPrefix(artifact.ID, "sha256:"), "meta.json")
-	writeTestFile(t, path, "{")
+	hexHash := strings.TrimPrefix(artifact.ID, "sha256:")
+	metaPath := filepath.Join(dir, "artifacts", hexHash, "meta.json")
+	writeTestFile(t, metaPath, "{")
 	if _, _, err := store.Get(context.Background(), artifact.ID); !errors.Is(err, ErrArtifactCorrupt) {
 		t.Fatalf("error = %v, want ErrArtifactCorrupt", err)
+	}
+
+	// Missing payload.json with existing directory / corrupt meta.json must return ErrArtifactCorrupt, not ErrArtifactNotFound.
+	payloadPath := filepath.Join(dir, "artifacts", hexHash, "payload.json")
+	if err := os.Remove(payloadPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.Get(context.Background(), artifact.ID); !errors.Is(err, ErrArtifactCorrupt) {
+		t.Fatalf("missing payload.json with corrupt meta.json error = %v, want ErrArtifactCorrupt", err)
+	}
+
+	// Invalid media_blob meta.json without payload.json must also return ErrArtifactCorrupt.
+	writeTestFile(t, metaPath, `{"storage":"media_blob","blobFile":"blob.mp4"}`)
+	if _, _, err := store.Get(context.Background(), artifact.ID); !errors.Is(err, ErrArtifactCorrupt) {
+		t.Fatalf("invalid media_blob meta.json error = %v, want ErrArtifactCorrupt", err)
+	}
+
+	// Empty artifact directory without payload.json or meta.json must return ErrArtifactCorrupt.
+	if err := os.Remove(metaPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.Get(context.Background(), artifact.ID); !errors.Is(err, ErrArtifactCorrupt) {
+		t.Fatalf("empty artifact dir error = %v, want ErrArtifactCorrupt", err)
 	}
 }
 

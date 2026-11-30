@@ -243,9 +243,14 @@ func (s *Service) SubmitRunReply(ctx context.Context, scope port.RunScope, kind 
 					Size:           entity.DefaultNodeSize(valueobject.NodeTypeScript),
 					ScriptVersions: []entity.ScriptVersion{}, Rounds: []entity.Round{},
 				})
-				project.Edges = append(project.Edges, entity.Edge{
+				edge := entity.Edge{
 					ID: edgeID, SourceNodeID: target.ID, TargetNodeID: id, Kind: entity.EdgeKindConnection,
-				})
+				}
+				if project.Version >= valueobject.MultimodalDAGProjectVersion {
+					edge.SourcePort = valueobject.DefaultEdgePort
+					edge.EdgeRole = valueobject.EdgeRoleDefault
+				}
+				project.Edges = append(project.Edges, edge)
 				output = &project.Nodes[len(project.Nodes)-1]
 				pending.CreatedNodeIDs = []string{id}
 			} else if len(output.ScriptVersions) > 0 {
@@ -403,7 +408,7 @@ func validateRunSnapshotGraph(graph *entity.Graph, snapshot entity.RunExecutionS
 		}
 		for _, frozen := range snapshot.InputEdges {
 			live, ok := graph.Edge(frozen.ID)
-			if !ok || live != frozen {
+			if !ok || live.WithDefaults() != frozen.WithDefaults() {
 				return port.ErrChainScopeDenied
 			}
 		}
@@ -415,7 +420,7 @@ func validateRunSnapshotGraph(graph *entity.Graph, snapshot entity.RunExecutionS
 					return port.ErrChainScopeDenied
 				}
 				liveEdge, ok := graph.Edge(snapshot.OutputEdge.ID)
-				if !ok || liveEdge != *snapshot.OutputEdge {
+				if !ok || liveEdge.WithDefaults() != snapshot.OutputEdge.WithDefaults() {
 					return port.ErrChainScopeDenied
 				}
 			} else if _, exists := graph.Node(binding.NodeID); exists {
@@ -433,7 +438,7 @@ func validateRunSnapshotGraph(graph *entity.Graph, snapshot entity.RunExecutionS
 	if snapshot.ProjectVersion >= valueobject.DAGProjectVersion {
 		for _, frozen := range snapshot.PathEdges {
 			live, ok := graph.Edge(frozen.ID)
-			if !ok || live != frozen {
+			if !ok || live.WithDefaults() != frozen.WithDefaults() {
 				return port.ErrChainScopeDenied
 			}
 		}
@@ -453,7 +458,7 @@ func sameRunSnapshotNode(live *entity.Node, frozen entity.Node) bool {
 		reflect.DeepEqual(live.ParentCandidate, frozen.ParentCandidate) &&
 		reflect.DeepEqual(live.CandidateSource, frozen.CandidateSource) &&
 		reflect.DeepEqual(live.Params, frozen.Params) && slices.Equal(live.Rounds, frozen.Rounds) &&
-		slices.Equal(live.ScriptVersions, frozen.ScriptVersions)
+		slices.Equal(live.ScriptVersions, frozen.ScriptVersions) && slices.Equal(live.AssetVersions, frozen.AssetVersions)
 }
 
 func validateSnapshotOutputBinding(graph *entity.Graph, target *entity.Node, snapshot entity.RunExecutionSnapshot) (*entity.Node, error) {
@@ -477,7 +482,7 @@ func validateSnapshotOutputBinding(graph *entity.Graph, target *entity.Node, sna
 			return nil, ErrOutputBindingConflict
 		}
 		edge, ok := graph.Edge(snapshot.OutputEdge.ID)
-		if !ok || edge != *snapshot.OutputEdge || edge.SourceNodeID != target.ID || edge.TargetNodeID != output.ID ||
+		if !ok || edge.WithDefaults() != snapshot.OutputEdge.WithDefaults() || edge.SourceNodeID != target.ID || edge.TargetNodeID != output.ID ||
 			len(graph.Incoming(output.ID)) != 1 || output.WorkspaceRootID != target.WorkspaceRootID {
 			return nil, ErrOutputBindingConflict
 		}
@@ -576,7 +581,10 @@ func buildTopicCandidateBatch(nodes []entity.Node, topic entity.Node, workspaceR
 			return nil, nil, nil, err
 		}
 		candidateIDs[index] = nodeID
-		candidateEdges[index] = entity.Edge{ID: edgeID, SourceNodeID: topic.ID, TargetNodeID: nodeID, Kind: entity.EdgeKindCandidateSource}
+		candidateEdges[index] = entity.Edge{
+			ID: edgeID, SourceNodeID: topic.ID, TargetNodeID: nodeID, Kind: entity.EdgeKindCandidateSource,
+			SourcePort: valueobject.DefaultEdgePort, EdgeRole: valueobject.EdgeRoleDefault,
+		}
 		candidateNodes[index] = entity.Node{
 			ID: nodeID, Type: valueobject.NodeTypeCandidate,
 			Title:           generatedNodeTitle(candidate.Title, fmt.Sprintf("候选 %d", index+1)),
@@ -912,7 +920,7 @@ func (s *Service) ApplyPending(ctx context.Context, id string, force bool, expec
 				})
 			}
 		}
-		if pending.Kind == valueobject.OutputKindTopics && project.Version >= valueobject.ProjectFileVersion {
+		if pending.Kind == valueobject.OutputKindTopics && project.Version >= valueobject.VersionedDAGProjectVersion {
 			candidates, err := decodeTopicCandidates(payload)
 			if err != nil {
 				return fmt.Errorf("%w: %v", ErrPendingInvalid, err)
@@ -1062,7 +1070,7 @@ func (s *Service) applyScriptOutputPending(ctx context.Context, access port.Proj
 	if err != nil || output.Type != valueobject.NodeTypeScript {
 		return entity.Project{}, ErrOutputBindingConflict
 	}
-	if project.Version >= valueobject.ProjectFileVersion {
+	if project.Version >= valueobject.VersionedDAGProjectVersion {
 		if pending.ExecutionSnapshot == nil || pending.ExecutionSnapshot.Version != 4 || pending.OutputBinding == nil ||
 			*pending.OutputBinding != pending.ExecutionSnapshot.OutputBinding || validateRunSnapshotGraph(graph, *pending.ExecutionSnapshot) != nil {
 			return entity.Project{}, ErrOutputBindingConflict

@@ -48,10 +48,17 @@ func (g *Guard) Resolve(input string) (string, error) {
 		if !filepath.IsAbs(raw) {
 			return "", fmt.Errorf("%w: drive-relative path", ErrPathDenied)
 		}
+		// 跳过合法盘符前缀（如 C:），校验后续各路径段，防止 ADS 冒号、末尾点/空格或通配符穿透。
+		if err := validatePathSegments(raw[2:], false); err != nil {
+			return "", err
+		}
 		abs = filepath.Clean(raw)
 	} else if filepath.IsAbs(raw) {
 		return "", fmt.Errorf("%w: absolute path", ErrPathDenied)
 	} else {
+		if err := validatePathSegments(raw, false); err != nil {
+			return "", err
+		}
 		cleaned := filepath.Clean(raw)
 		if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
 			return "", fmt.Errorf("%w: path escapes workspace", ErrPathDenied)
@@ -66,11 +73,11 @@ func (g *Guard) Resolve(input string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: path escapes workspace", ErrPathDenied)
 	}
-	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
-		lower := strings.ToLower(part)
-		if lower == "runtime" || lower == "artifacts" {
-			return "", fmt.Errorf("%w: protected directory %s", ErrPathDenied, part)
-		}
+	if err := validatePathSegments(rel, false); err != nil {
+		return "", err
+	}
+	if part, protected := firstProtectedSegment(rel); protected {
+		return "", fmt.Errorf("%w: protected directory %s", ErrPathDenied, part)
 	}
 
 	if err := g.rejectReparse(abs); err != nil {
@@ -85,6 +92,11 @@ func (g *Guard) Resolve(input string) (string, error) {
 		if err == nil {
 			if !within(g.Workspace, resolved) {
 				return "", fmt.Errorf("%w: symlink/junction escape", ErrPathDenied)
+			}
+			if resolvedRel, relErr := filepath.Rel(g.Workspace, resolved); relErr == nil {
+				if part, protected := firstProtectedSegment(resolvedRel); protected {
+					return "", fmt.Errorf("%w: protected directory %s", ErrPathDenied, part)
+				}
 			}
 			break
 		}
@@ -145,4 +157,76 @@ func within(root, target string) bool {
 
 func IsPathDenied(err error) bool {
 	return errors.Is(err, ErrPathDenied)
+}
+
+// validatePathSegments 校验路径每一段（跳过空段与 "."），拦截控制字符、
+// Windows 非法字符（<>:"|?*）、引号（'）以及末尾点号或空格，防止 NTFS ADS 与末尾点绕过。
+func validatePathSegments(path string, allowParent bool) error {
+	for _, part := range splitPathSegments(path) {
+		if part == "" || part == "." || (allowParent && part == "..") {
+			continue
+		}
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return fmt.Errorf("%w: invalid path segment", ErrPathDenied)
+		}
+		for i := 0; i < len(part); i++ {
+			b := part[i]
+			if b < 0x20 || strings.IndexByte(`<>:"|?*'`, b) >= 0 {
+				return fmt.Errorf("%w: invalid path segment", ErrPathDenied)
+			}
+		}
+	}
+	return nil
+}
+
+// validateRawInputSegments 在调用 filepath.Abs（Windows 下 GetFullPathName 会剥离末尾点号）之前，
+// 预先校验原始输入路径的每一段；允许共享只读回退场景中的 ".."，由后续边界检查负责约束。
+func validateRawInputSegments(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	target := trimmed
+	if len(target) >= 2 && target[1] == ':' {
+		if !filepath.IsAbs(target) {
+			return fmt.Errorf("%w: drive-relative path", ErrPathDenied)
+		}
+		target = target[2:]
+	}
+	return validatePathSegments(target, true)
+}
+
+func splitPathSegments(path string) []string {
+	return strings.FieldsFunc(path, func(r rune) bool {
+		return r == '/' || r == '\\'
+	})
+}
+
+// normalizePathSegment 规范化路径段：剥离首尾引号、截断 ":" 及其后缀（如 NTFS ADS），
+// 并移除末尾点号与空格后转为小写，用于识别受保护目录与凭据文件变体。
+func normalizePathSegment(part string) string {
+	s := strings.TrimSpace(part)
+	s = strings.Trim(s, `"'`)
+	if idx := strings.IndexByte(s, ':'); idx >= 0 {
+		s = s[:idx]
+	}
+	s = strings.TrimRight(s, ". ")
+	return strings.ToLower(s)
+}
+
+func isProtectedPathSegment(part string) bool {
+	lower := normalizePathSegment(part)
+	return lower == "runtime" || lower == "artifacts" || lower == "tools" || lower == "secrets" || strings.HasPrefix(lower, "secrets.")
+}
+
+func firstProtectedSegment(rel string) (string, bool) {
+	for _, part := range splitPathSegments(rel) {
+		if part == "" || part == "." {
+			continue
+		}
+		if isProtectedPathSegment(part) {
+			return part, true
+		}
+	}
+	return "", false
 }

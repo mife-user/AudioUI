@@ -5,6 +5,17 @@
 // @ts-ignore: Unused imports
 import * as valueobject$0 from "../valueobject/models.js";
 
+/**
+ * AssetVersion records one immutable Manifest artifact version for a
+ * multimodal node (storyboard, image, image_gen, audio, video_gen, video_compose).
+ */
+export interface AssetVersion {
+    "n": number;
+    "artifactId": string;
+    "runId"?: string;
+    "taskId"?: string;
+}
+
 export interface CandidateSource {
     "topicNodeId": string;
     "round": number;
@@ -16,9 +27,11 @@ export interface CandidateSource {
 export interface Edge {
     "id": string;
     "sourceNodeId": string;
+    "sourcePort": string;
     "targetNodeId": string;
     "kind": string;
-    "scriptVersion": number;
+    "edgeRole": valueobject$0.EdgeRole;
+    "sourceVersion": number;
 }
 
 /**
@@ -41,6 +54,7 @@ export interface Node {
     "workspaceRootId"?: string;
     "candidateSource"?: CandidateSource | null;
     "scriptVersions"?: ScriptVersion[] | null;
+    "assetVersions"?: AssetVersion[] | null;
     "position": Position;
     "size": NodeSize;
     "collapsed"?: boolean;

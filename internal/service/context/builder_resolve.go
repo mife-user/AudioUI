@@ -33,7 +33,7 @@ func (b *Builder) resolveLegacy(ctx context.Context, input Input, includeWorkspa
 	if err != nil {
 		return resolvedInput{}, err
 	}
-	if project.Version >= valueobject.ProjectFileVersion {
+	if project.Version >= valueobject.VersionedDAGProjectVersion {
 		if err := graph.Validate(); err != nil {
 			return resolvedInput{}, err
 		}

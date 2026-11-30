@@ -129,6 +129,18 @@ func normalizeTitle(title string, nodeType valueobject.NodeType) (string, error)
 			title = "新 Agent"
 		case valueobject.NodeTypeScript:
 			title = "新脚本"
+		case valueobject.NodeTypeStoryboard:
+			title = "新分镜"
+		case valueobject.NodeTypeImage:
+			title = "新图片"
+		case valueobject.NodeTypeImageGen:
+			title = "新生图"
+		case valueobject.NodeTypeAudio:
+			title = "新音频"
+		case valueobject.NodeTypeVideoGen:
+			title = "新视频生成"
+		case valueobject.NodeTypeVideoCompose:
+			title = "新视频合成"
 		}
 	}
 	if utf8.RuneCountInString(title) > valueobject.MaxNodeTitleLength {

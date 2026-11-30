@@ -126,6 +126,9 @@ func (s *Service) ReadRunArtifact(ctx context.Context, scope port.RunScope, arti
 	}
 	artifact, payload, err := store.Get(ctx, artifactID)
 	if err != nil {
+		if errors.Is(err, port.ErrArtifactBinaryNotReadable) {
+			return port.RunArtifact{}, port.ErrArtifactBinaryNotReadable
+		}
 		if errors.Is(err, port.ErrArtifactNotFound) {
 			return port.RunArtifact{}, port.ErrArtifactNotFound
 		}
@@ -184,6 +187,9 @@ func (s *Service) readSnapshotRunArtifact(ctx context.Context, scope port.RunSco
 	}
 	artifact, payload, err := store.Get(ctx, artifactID)
 	if err != nil {
+		if errors.Is(err, port.ErrArtifactBinaryNotReadable) {
+			return port.RunArtifact{}, port.ErrArtifactBinaryNotReadable
+		}
 		if errors.Is(err, port.ErrArtifactNotFound) {
 			return port.RunArtifact{}, port.ErrArtifactNotFound
 		}

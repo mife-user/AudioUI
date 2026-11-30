@@ -490,11 +490,12 @@ func validLogicalPathPart(part string) bool {
 }
 
 func reservedLogicalName(name string) bool {
-	switch strings.ToLower(name) {
-	case ".git", "node_modules", "webview2", "runtime", "artifacts", "steps":
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch lower {
+	case ".git", "node_modules", "webview2", "runtime", "artifacts", "steps", "tools", "secrets":
 		return true
 	default:
-		return false
+		return strings.HasPrefix(lower, "secrets.")
 	}
 }
 

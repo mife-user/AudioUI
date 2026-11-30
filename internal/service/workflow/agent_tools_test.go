@@ -11,6 +11,7 @@ import (
 	"audio-ui/internal/domain/entity"
 	"audio-ui/internal/domain/port"
 	"audio-ui/internal/domain/valueobject"
+	"audio-ui/internal/infra/persistence"
 )
 
 func scopedRun() port.RunScope {
@@ -454,5 +455,45 @@ func beginReplyScopeWithOptions(t *testing.T, h *pendingHarness, runID, nodeID s
 		InputNodeIDs: snapshot.ScopeNodeIDs(),
 		ContextHash:  h.hasher.hashes.ContextHash, AncestorHash: h.hasher.hashes.AncestorHash,
 		ParamsHash: h.hasher.hashes.ParamsHash, ExecutionSnapshot: snapshot,
+	}
+}
+
+func TestReadRunArtifactRejectsBinaryMediaBlobWithinAuthorizedScope(t *testing.T) {
+	projectDir := t.TempDir()
+	mediaStore := persistence.NewMediaArtifactStore(projectDir)
+	media, err := mediaStore.Put(context.Background(), strings.NewReader("fake-mp4-bytes"), entity.MediaArtifactMeta{
+		MediaKind: valueobject.MediaKindVideo,
+		Extension: "mp4",
+		NodeID:    "n_a",
+		CreatedAt: "2026-11-29T00:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := newPendingHarness(t, baseProject())
+	h.artifacts = persistence.NewArtifactStore(projectDir)
+	h.service = New(Options{
+		Project:   h.session,
+		Artifacts: &fakeArtifactProvider{store: h.artifacts},
+	})
+	setNodeRounds(&h.session.project, "n_a", entity.Round{
+		N: 1, Kind: valueobject.OutputKindScript, ArtifactID: media.ID, PendingID: "p_media", RunID: "r_media",
+	})
+	if _, err := h.service.ReadRunArtifact(context.Background(), scopedRun(), media.ID); !errors.Is(err, port.ErrArtifactBinaryNotReadable) {
+		t.Fatalf("authorized media ReadRunArtifact error = %v, want ARTIFACT_BINARY_NOT_READABLE", err)
+	}
+
+	unauthScope := scopedRun()
+	unauthScope.ExecutionSnapshot = entity.RunExecutionSnapshot{
+		Version: 4, ProjectID: "p_test", ProjectVersion: valueobject.ProjectFileVersion, ProjectRevision: 1,
+		NodeID: "n_b", InputEdges: []entity.Edge{},
+		InputNodes: []entity.Node{{ID: "n_b", Type: valueobject.NodeTypeAgent, Title: "B"}},
+		Artifacts:  []entity.RunArtifactReference{},
+	}
+	unauthScope.ChainPath = nil
+	unauthScope.InputNodeIDs = unauthScope.ExecutionSnapshot.ScopeNodeIDs()
+	if _, err := h.service.ReadRunArtifact(context.Background(), unauthScope, media.ID); !errors.Is(err, port.ErrChainScopeDenied) {
+		t.Fatalf("unauthorized media ReadRunArtifact error = %v, want CHAIN_SCOPE_DENIED", err)
 	}
 }

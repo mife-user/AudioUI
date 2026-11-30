@@ -16,6 +16,11 @@ type WebView2Probe interface {
 	Detect(ctx context.Context) valueobject.WebView2Status
 }
 
+// FFmpegProbe detects bundled tools/ffmpeg or PATH ffmpeg/ffprobe binaries.
+type FFmpegProbe interface {
+	Detect(ctx context.Context) valueobject.FFmpegStatus
+}
+
 // LogTailer returns the most recent application log entries, newest first.
 type LogTailer interface {
 	Tail(ctx context.Context, limit int) ([]valueobject.LogEntry, error)

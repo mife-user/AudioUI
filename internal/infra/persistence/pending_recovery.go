@@ -82,14 +82,14 @@ func validateAppliedReplyGraph(project entity.Project, pending entity.Pending, a
 		}
 		for _, frozen := range snapshot.InputEdges {
 			live, ok := graph.Edge(frozen.ID)
-			if !ok || live != frozen {
+			if !ok || live.WithDefaults() != frozen.WithDefaults() {
 				return fmt.Errorf("DAG input edge does not match persisted graph")
 			}
 		}
 		if snapshot.Version == 4 {
 			frozenEdge := snapshot.OutputEdge
 			liveEdge, ok := graph.Edge(frozenEdge.ID)
-			if !ok || liveEdge != *frozenEdge {
+			if !ok || liveEdge.WithDefaults() != frozenEdge.WithDefaults() {
 				return fmt.Errorf("DAG output edge does not match persisted graph")
 			}
 			if snapshot.OutputBinding.Mode == entity.RunOutputModeExisting {
@@ -266,5 +266,5 @@ func samePendingSnapshotNode(live *entity.Node, frozen entity.Node) bool {
 		live.WorkspaceRootID == frozen.WorkspaceRootID && live.Locked == frozen.Locked && live.Stale == frozen.Stale &&
 		reflect.DeepEqual(live.ParentCandidate, frozen.ParentCandidate) && reflect.DeepEqual(live.CandidateSource, frozen.CandidateSource) &&
 		reflect.DeepEqual(live.Params, frozen.Params) && slices.Equal(live.Rounds, frozen.Rounds) &&
-		slices.Equal(live.ScriptVersions, frozen.ScriptVersions)
+		slices.Equal(live.ScriptVersions, frozen.ScriptVersions) && slices.Equal(live.AssetVersions, frozen.AssetVersions)
 }

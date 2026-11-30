@@ -25,6 +25,10 @@ export function Connect(sourceID: string, targetID: string, projectID: string): 
     return $Call.ByID(2783250323, sourceID, targetID, projectID);
 }
 
+export function ConnectSlot(request: $models.ConnectRequest): $CancellablePromise<entity$0.GraphMutationReceipt> {
+    return $Call.ByID(702147871, request);
+}
+
 export function DiscardPending(id: string, projectID: string): $CancellablePromise<entity$0.Project> {
     return $Call.ByID(1112831042, id, projectID);
 }
@@ -63,6 +67,10 @@ export function SelectNode(id: string, projectID: string): $CancellablePromise<e
 
 export function SetEdgeScriptVersion(edgeID: string, version: number, projectID: string): $CancellablePromise<entity$0.GraphMutationReceipt> {
     return $Call.ByID(2651726137, edgeID, version, projectID);
+}
+
+export function SetEdgeSourceVersion(edgeID: string, version: number, projectID: string): $CancellablePromise<entity$0.GraphMutationReceipt> {
+    return $Call.ByID(1688865539, edgeID, version, projectID);
 }
 
 export function SetNodeCollapsed(id: string, collapsed: boolean, projectID: string): $CancellablePromise<entity$0.GraphMutationReceipt> {

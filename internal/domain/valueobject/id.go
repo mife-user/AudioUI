@@ -23,6 +23,7 @@ var (
 	ErrInvalidID = errors.New("INVALID_ID")
 
 	idPattern   = regexp.MustCompile(`^[a-z0-9_]+$`)
+	portPattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
 	reservedIDs = map[string]struct{}{
 		"con": {}, "prn": {}, "aux": {}, "nul": {},
 		"com1": {}, "com2": {}, "com3": {}, "com4": {}, "com5": {}, "com6": {}, "com7": {}, "com8": {}, "com9": {},
@@ -69,6 +70,31 @@ func ValidateID(id string) error {
 	trimmed := strings.TrimRight(id, ". ")
 	if trimmed != id {
 		return fmt.Errorf("%w: trailing dot or space", ErrInvalidID)
+	}
+	return nil
+}
+
+// ValidateEdgePort enforces the edge sourcePort identifier contract:
+// lower-case ASCII, digits, underscores and hyphens; no whitespace, slashes,
+// dot names or Windows reserved device names.
+func ValidateEdgePort(port string) error {
+	if port == "" {
+		return fmt.Errorf("%w: empty edge port", ErrInvalidID)
+	}
+	if len(port) > MaxIDLength {
+		return fmt.Errorf("%w: edge port too long", ErrInvalidID)
+	}
+	if strings.TrimSpace(port) != port {
+		return fmt.Errorf("%w: edge port %q has leading or trailing whitespace", ErrInvalidID, port)
+	}
+	if port == "." || port == ".." {
+		return fmt.Errorf("%w: dot edge port", ErrInvalidID)
+	}
+	if !portPattern.MatchString(port) {
+		return fmt.Errorf("%w: invalid edge port %q", ErrInvalidID, port)
+	}
+	if _, ok := reservedIDs[port]; ok {
+		return fmt.Errorf("%w: reserved edge port %q", ErrInvalidID, port)
 	}
 	return nil
 }

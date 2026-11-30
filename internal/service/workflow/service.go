@@ -26,6 +26,7 @@ type Options struct {
 	CandidateReader TopicCandidateReader
 	Pending         port.PendingStoreProvider
 	Artifacts       port.ArtifactStoreProvider
+	MediaArtifacts  port.MediaArtifactStoreProvider
 	ContextHasher   port.ContextHasher
 	OnChange        func(projectID string, revision int64, reason string)
 }
@@ -92,6 +93,10 @@ func (s *Service) AddNode(ctx context.Context, input AddNodeInput) (entity.Proje
 		if err != nil {
 			return entity.Project{}, err
 		}
+		if project.Version >= valueobject.MultimodalDAGProjectVersion &&
+			!entity.ValidateEdgeSlotCompatibility(parent.Type, node.Type, valueobject.EdgeRoleDefault) {
+			return entity.Project{}, fmt.Errorf("%w: %s cannot connect to %s slot %q", ErrNodeConnectionInvalid, parent.Type, node.Type, valueobject.EdgeRoleDefault)
+		}
 		if err := s.ensureEditable(parent.ID); err != nil {
 			return entity.Project{}, err
 		}
@@ -111,10 +116,15 @@ func (s *Service) AddNode(ctx context.Context, input AddNodeInput) (entity.Proje
 			return entity.Project{}, err
 		}
 		parent, _ := graph.Node(input.Parent)
-		project.Edges = append(project.Edges, entity.Edge{
+		edge := entity.Edge{
 			ID: edgeID, SourceNodeID: input.Parent, TargetNodeID: id, Kind: entity.EdgeKindConnection,
-			ScriptVersion: scriptVersionAtConnection(project.Version, parent),
-		})
+			SourceVersion: sourceVersionAtConnection(project.Version, parent),
+		}
+		if project.Version >= valueobject.MultimodalDAGProjectVersion {
+			edge.SourcePort = valueobject.DefaultEdgePort
+			edge.EdgeRole = valueobject.EdgeRoleDefault
+		}
+		project.Edges = append(project.Edges, edge)
 	}
 	if err := bindUnassignedWorkspaces(&project); err != nil {
 		return entity.Project{}, err
@@ -131,48 +141,109 @@ func (s *Service) AddNode(ctx context.Context, input AddNodeInput) (entity.Proje
 	return saved, nil
 }
 
+type ConnectInput struct {
+	ProjectID    string
+	SourceNodeID string
+	SourcePort   string
+	TargetNodeID string
+	EdgeRole     valueobject.EdgeRole
+}
+
+type ReconnectTargetInput struct {
+	ProjectID    string
+	ExpectedEdge entity.Edge
+	TargetNodeID string
+	SourcePort   string
+	EdgeRole     valueobject.EdgeRole
+}
+
 func (s *Service) Connect(ctx context.Context, sourceID, targetID string, expectedProjectID ...string) (entity.Project, error) {
+	return s.ConnectSlot(ctx, ConnectInput{
+		ProjectID:    firstExpectedProjectID(expectedProjectID),
+		SourceNodeID: sourceID,
+		SourcePort:   valueobject.DefaultEdgePort,
+		TargetNodeID: targetID,
+		EdgeRole:     valueobject.EdgeRoleDefault,
+	})
+}
+
+func (s *Service) ConnectSlot(ctx context.Context, input ConnectInput) (entity.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return entity.Project{}, err
 	}
-	project, graph, err := s.loadCurrentForProject(ctx, firstExpectedProjectID(expectedProjectID))
+	sourcePort := input.SourcePort
+	if sourcePort == "" {
+		sourcePort = valueobject.DefaultEdgePort
+	}
+	if err := valueobject.ValidateEdgePort(sourcePort); err != nil {
+		return entity.Project{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	role := input.EdgeRole
+	if role == "" {
+		role = valueobject.EdgeRoleDefault
+	}
+	if !role.Valid() {
+		return entity.Project{}, fmt.Errorf("%w: edgeRole %q", ErrInvalidInput, input.EdgeRole)
+	}
+	project, graph, err := s.loadCurrentForProject(ctx, input.ProjectID)
 	if err != nil {
 		return entity.Project{}, err
 	}
-	source, err := requireNode(graph, sourceID, "source")
+	source, err := requireNode(graph, input.SourceNodeID, "source")
 	if err != nil {
 		return entity.Project{}, err
 	}
-	if _, err := requireNode(graph, targetID, "target"); err != nil {
-		return entity.Project{}, err
-	}
-	if sourceID == targetID {
-		return entity.Project{}, fmt.Errorf("%w: %s", ErrSelfConnect, targetID)
-	}
-	if _, exists := graph.EdgeBetween(sourceID, targetID); exists {
-		return project, nil
-	}
-	if graph.IsAncestor(targetID, sourceID) {
-		return entity.Project{}, fmt.Errorf("%w: %s → %s", ErrCycleDetected, sourceID, targetID)
-	}
-	descendants, err := graph.Subtree(targetID)
+	target, err := requireNode(graph, input.TargetNodeID, "target")
 	if err != nil {
 		return entity.Project{}, err
 	}
-	if err := s.ensureEditable(append(descendants, sourceID)...); err != nil {
+	if input.SourceNodeID == input.TargetNodeID {
+		return entity.Project{}, fmt.Errorf("%w: %s", ErrSelfConnect, input.TargetNodeID)
+	}
+	if project.Version < valueobject.MultimodalDAGProjectVersion {
+		if sourcePort != valueobject.DefaultEdgePort || role != valueobject.EdgeRoleDefault {
+			return entity.Project{}, fmt.Errorf("%w: slot connections require project v%d", ErrNodeConnectionInvalid, valueobject.MultimodalDAGProjectVersion)
+		}
+		if _, exists := graph.EdgeBetween(input.SourceNodeID, input.TargetNodeID); exists {
+			return project, nil
+		}
+	} else {
+		if !entity.TargetSupportsEdgeRole(target.Type, role) {
+			return entity.Project{}, fmt.Errorf("%w: %s does not accept edgeRole %q", ErrNodeConnectionInvalid, target.Type, role)
+		}
+		if !entity.ValidateEdgeSlotCompatibility(source.Type, target.Type, role) {
+			return entity.Project{}, fmt.Errorf("%w: %s cannot connect to %s slot %q", ErrNodeConnectionInvalid, source.Type, target.Type, role)
+		}
+		if _, exists := graph.EdgeBySlot(input.SourceNodeID, sourcePort, input.TargetNodeID, role); exists {
+			return project, nil
+		}
+	}
+	if graph.IsAncestor(input.TargetNodeID, input.SourceNodeID) {
+		return entity.Project{}, fmt.Errorf("%w: %s → %s", ErrCycleDetected, input.SourceNodeID, input.TargetNodeID)
+	}
+	descendants, err := graph.Subtree(input.TargetNodeID)
+	if err != nil {
 		return entity.Project{}, err
 	}
-	hadInputs := len(graph.Parents(targetID)) > 0
+	if err := s.ensureEditable(append(descendants, input.SourceNodeID)...); err != nil {
+		return entity.Project{}, err
+	}
+	hadInputs := len(graph.Incoming(input.TargetNodeID)) > 0
 	edgeID, err := valueobject.NewID(valueobject.EdgeIDPrefix)
 	if err != nil {
 		return entity.Project{}, err
 	}
-	project.Edges = append(project.Edges, entity.Edge{
-		ID: edgeID, SourceNodeID: sourceID, TargetNodeID: targetID, Kind: entity.EdgeKindConnection,
-		ScriptVersion: scriptVersionAtConnection(project.Version, source),
-	})
+	edge := entity.Edge{
+		ID: edgeID, SourceNodeID: input.SourceNodeID, TargetNodeID: input.TargetNodeID, Kind: entity.EdgeKindConnection,
+		SourceVersion: sourceVersionAtConnection(project.Version, source),
+	}
+	if project.Version >= valueobject.MultimodalDAGProjectVersion {
+		edge.SourcePort = sourcePort
+		edge.EdgeRole = role
+	}
+	project.Edges = append(project.Edges, edge)
 	if hadInputs {
 		markSubtreeStale(&project, descendants)
 	}
@@ -238,38 +309,85 @@ func (s *Service) Disconnect(ctx context.Context, edgeID string, expectedProject
 }
 
 func (s *Service) ReconnectTarget(ctx context.Context, expectedEdge entity.Edge, newTargetID string, expectedProjectID ...string) (entity.Project, error) {
+	return s.ReconnectTargetSlot(ctx, ReconnectTargetInput{
+		ProjectID:    firstExpectedProjectID(expectedProjectID),
+		ExpectedEdge: expectedEdge,
+		TargetNodeID: newTargetID,
+	})
+}
+
+func (s *Service) ReconnectTargetSlot(ctx context.Context, input ReconnectTargetInput) (entity.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return entity.Project{}, err
 	}
-	project, graph, err := s.loadCurrentForProject(ctx, firstExpectedProjectID(expectedProjectID))
+	project, graph, err := s.loadCurrentForProject(ctx, input.ProjectID)
 	if err != nil {
 		return entity.Project{}, err
 	}
-	edge, ok := graph.Edge(expectedEdge.ID)
+	edge, ok := graph.Edge(input.ExpectedEdge.ID)
 	if !ok {
-		return entity.Project{}, fmt.Errorf("%w: %s", ErrEdgeNotFound, expectedEdge.ID)
+		return entity.Project{}, fmt.Errorf("%w: %s", ErrEdgeNotFound, input.ExpectedEdge.ID)
 	}
-	if edge != expectedEdge {
+	if project.Version >= valueobject.MultimodalDAGProjectVersion {
+		if edge.WithDefaults() != input.ExpectedEdge.WithDefaults() {
+			return entity.Project{}, fmt.Errorf("%w: edge %s changed", ErrEdgeConflict, edge.ID)
+		}
+	} else if edge != input.ExpectedEdge {
 		return entity.Project{}, fmt.Errorf("%w: edge %s changed", ErrEdgeConflict, edge.ID)
 	}
-	if newTargetID == edge.TargetNodeID {
+	newSourcePort := input.SourcePort
+	if newSourcePort == "" {
+		newSourcePort = edge.NormalizedSourcePort()
+	}
+	if err := valueobject.ValidateEdgePort(newSourcePort); err != nil {
+		return entity.Project{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	newRole := input.EdgeRole
+	if newRole == "" {
+		newRole = edge.NormalizedRole()
+	}
+	if !newRole.Valid() {
+		return entity.Project{}, fmt.Errorf("%w: edgeRole %q", ErrInvalidInput, input.EdgeRole)
+	}
+	newTargetID := input.TargetNodeID
+	if newTargetID == edge.TargetNodeID && newSourcePort == edge.NormalizedSourcePort() && newRole == edge.NormalizedRole() {
 		return project, nil
 	}
 	if edge.Kind == entity.EdgeKindCandidateSource {
 		return entity.Project{}, fmt.Errorf("%w: 候选生成来源不能改接", ErrProtectedEdge)
 	}
-	if _, err := requireNode(graph, newTargetID, "target"); err != nil {
+	target, err := requireNode(graph, newTargetID, "target")
+	if err != nil {
 		return entity.Project{}, err
 	}
 	if newTargetID == edge.SourceNodeID {
 		return entity.Project{}, fmt.Errorf("%w: %s", ErrSelfConnect, newTargetID)
 	}
-	if _, exists := graph.EdgeBetween(edge.SourceNodeID, newTargetID); exists {
-		return entity.Project{}, fmt.Errorf("%w: 目标已连接该上游", ErrEdgeConflict)
+	if project.Version < valueobject.MultimodalDAGProjectVersion {
+		if newSourcePort != valueobject.DefaultEdgePort || newRole != valueobject.EdgeRoleDefault {
+			return entity.Project{}, fmt.Errorf("%w: slot reconnect requires project v%d", ErrNodeConnectionInvalid, valueobject.MultimodalDAGProjectVersion)
+		}
+		if _, exists := graph.EdgeBetween(edge.SourceNodeID, newTargetID); exists {
+			return entity.Project{}, fmt.Errorf("%w: 目标已连接该上游", ErrEdgeConflict)
+		}
+	} else {
+		source, err := requireNode(graph, edge.SourceNodeID, "source")
+		if err != nil {
+			return entity.Project{}, err
+		}
+		if !entity.TargetSupportsEdgeRole(target.Type, newRole) {
+			return entity.Project{}, fmt.Errorf("%w: %s does not accept edgeRole %q", ErrNodeConnectionInvalid, target.Type, newRole)
+		}
+		if !entity.ValidateEdgeSlotCompatibility(source.Type, target.Type, newRole) {
+			return entity.Project{}, fmt.Errorf("%w: %s cannot connect to %s slot %q", ErrNodeConnectionInvalid, source.Type, target.Type, newRole)
+		}
+		if _, exists := graph.EdgeBySlot(edge.SourceNodeID, newSourcePort, newTargetID, newRole); exists {
+			return entity.Project{}, fmt.Errorf("%w: 目标槽位已连接该上游端口", ErrEdgeConflict)
+		}
 	}
-	if graph.IsAncestor(newTargetID, edge.SourceNodeID) {
+	if newTargetID != edge.TargetNodeID && graph.IsAncestor(newTargetID, edge.SourceNodeID) {
 		return entity.Project{}, fmt.Errorf("%w: %s → %s", ErrCycleDetected, edge.SourceNodeID, newTargetID)
 	}
 	oldAffected, err := graph.Subtree(edge.TargetNodeID)
@@ -299,6 +417,10 @@ func (s *Service) ReconnectTarget(ctx context.Context, expectedEdge entity.Edge,
 	for i := range project.Edges {
 		if project.Edges[i].ID == edge.ID {
 			project.Edges[i].TargetNodeID = newTargetID
+			if project.Version >= valueobject.MultimodalDAGProjectVersion {
+				project.Edges[i].SourcePort = newSourcePort
+				project.Edges[i].EdgeRole = newRole
+			}
 			break
 		}
 	}
@@ -318,14 +440,34 @@ func (s *Service) ReconnectTarget(ctx context.Context, expectedEdge entity.Edge,
 	return saved, nil
 }
 
-func scriptVersionAtConnection(projectVersion int, source *entity.Node) int {
-	if projectVersion < valueobject.ProjectFileVersion || source.Type != valueobject.NodeTypeScript || len(source.ScriptVersions) == 0 {
+func sourceVersionAtConnection(projectVersion int, source *entity.Node) int {
+	if projectVersion < valueobject.VersionedDAGProjectVersion || source == nil {
 		return 0
 	}
-	return source.ScriptVersions[len(source.ScriptVersions)-1].N
+	if source.Type == valueobject.NodeTypeScript {
+		if len(source.ScriptVersions) == 0 {
+			return 0
+		}
+		return source.ScriptVersions[len(source.ScriptVersions)-1].N
+	}
+	if projectVersion >= valueobject.MultimodalDAGProjectVersion && source.Type.IsMultimodal() {
+		if len(source.AssetVersions) == 0 {
+			return 0
+		}
+		return source.AssetVersions[len(source.AssetVersions)-1].N
+	}
+	return 0
 }
 
 func (s *Service) SetEdgeScriptVersion(ctx context.Context, edgeID string, version int, expectedProjectID ...string) (entity.Project, error) {
+	return s.setEdgeSourceVersion(ctx, edgeID, version, true, firstExpectedProjectID(expectedProjectID))
+}
+
+func (s *Service) SetEdgeSourceVersion(ctx context.Context, edgeID string, version int, expectedProjectID ...string) (entity.Project, error) {
+	return s.setEdgeSourceVersion(ctx, edgeID, version, false, firstExpectedProjectID(expectedProjectID))
+}
+
+func (s *Service) setEdgeSourceVersion(ctx context.Context, edgeID string, version int, scriptOnly bool, expectedProjectID string) (entity.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -334,11 +476,11 @@ func (s *Service) SetEdgeScriptVersion(ctx context.Context, edgeID string, versi
 	if version < 0 {
 		return entity.Project{}, ErrInvalidInput
 	}
-	project, graph, err := s.loadCurrentForProject(ctx, firstExpectedProjectID(expectedProjectID))
+	project, graph, err := s.loadCurrentForProject(ctx, expectedProjectID)
 	if err != nil {
 		return entity.Project{}, err
 	}
-	if project.Version < valueobject.ProjectFileVersion {
+	if project.Version < valueobject.VersionedDAGProjectVersion {
 		return entity.Project{}, ErrInvalidInput
 	}
 	edge, ok := graph.Edge(edgeID)
@@ -346,24 +488,31 @@ func (s *Service) SetEdgeScriptVersion(ctx context.Context, edgeID string, versi
 		return entity.Project{}, ErrEdgeNotFound
 	}
 	source, _ := graph.Node(edge.SourceNodeID)
-	if source.Type != valueobject.NodeTypeScript || version > len(source.ScriptVersions) {
-		return entity.Project{}, ErrScriptVersionNotFound
-	}
-	if edge.ScriptVersion == version {
-		return project, nil
-	}
-	if err := s.ensureEditable(edge.SourceNodeID, edge.TargetNodeID); err != nil {
-		return entity.Project{}, err
-	}
-	for i := range project.Edges {
-		if project.Edges[i].ID == edgeID {
-			project.Edges[i].ScriptVersion = version
-			break
+	if scriptOnly || project.Version < valueobject.MultimodalDAGProjectVersion {
+		if source.Type != valueobject.NodeTypeScript || version > len(source.ScriptVersions) {
+			return entity.Project{}, ErrScriptVersionNotFound
 		}
+	} else {
+		count, versioned := source.OutputVersionCount()
+		if !versioned || version > count {
+			return entity.Project{}, ErrSourceVersionNotFound
+		}
+	}
+	if edge.SourceVersion == version {
+		return project, nil
 	}
 	descendants, err := graph.Subtree(edge.TargetNodeID)
 	if err != nil {
 		return entity.Project{}, err
+	}
+	if err := s.ensureEditable(append(descendants, edge.SourceNodeID)...); err != nil {
+		return entity.Project{}, err
+	}
+	for i := range project.Edges {
+		if project.Edges[i].ID == edgeID {
+			project.Edges[i].SourceVersion = version
+			break
+		}
 	}
 	markSubtreeStale(&project, descendants)
 	if err := validateFinalGraph(&project); err != nil {

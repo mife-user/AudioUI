@@ -29,10 +29,20 @@ type AddNodeRequest struct {
 	Params          entity.NodeParams `json:"params"`
 }
 
+type ConnectRequest struct {
+	ProjectID    string               `json:"projectId"`
+	SourceNodeID string               `json:"sourceNodeId"`
+	SourcePort   string               `json:"sourcePort"`
+	TargetNodeID string               `json:"targetNodeId"`
+	EdgeRole     valueobject.EdgeRole `json:"edgeRole"`
+}
+
 type ReconnectTargetRequest struct {
-	ProjectID    string      `json:"projectId"`
-	ExpectedEdge entity.Edge `json:"expectedEdge"`
-	TargetNodeID string      `json:"targetNodeId"`
+	ProjectID    string               `json:"projectId"`
+	ExpectedEdge entity.Edge          `json:"expectedEdge"`
+	TargetNodeID string               `json:"targetNodeId"`
+	SourcePort   string               `json:"sourcePort,omitempty"`
+	EdgeRole     valueobject.EdgeRole `json:"edgeRole,omitempty"`
 }
 
 func (h *WorkflowService) AddNode(request AddNodeRequest) (entity.GraphMutationReceipt, error) {
@@ -79,11 +89,40 @@ func (h *WorkflowService) Connect(sourceID, targetID, projectID string) (entity.
 	return mutationReceipt(projectValue, targetID), nil
 }
 
+func (h *WorkflowService) ConnectSlot(request ConnectRequest) (entity.GraphMutationReceipt, error) {
+	sourceID := strings.TrimSpace(request.SourceNodeID)
+	targetID := strings.TrimSpace(request.TargetNodeID)
+	if sourceID == "" || targetID == "" {
+		return entity.GraphMutationReceipt{}, errors.New("连接起点与目标节点 ID 不能为空")
+	}
+	projectID, err := requireProjectID(request.ProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	projectValue, err := h.service.ConnectSlot(ctx, workflow.ConnectInput{
+		ProjectID:    projectID,
+		SourceNodeID: sourceID,
+		SourcePort:   strings.TrimSpace(request.SourcePort),
+		TargetNodeID: targetID,
+		EdgeRole:     valueobject.EdgeRole(strings.TrimSpace(string(request.EdgeRole))),
+	})
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
+	}
+	return mutationReceipt(projectValue, targetID), nil
+}
+
 func (h *WorkflowService) Disconnect(edgeID, projectID string) (entity.GraphMutationReceipt, error) {
 	edgeID = strings.TrimSpace(edgeID)
-	projectID = strings.TrimSpace(projectID)
-	if edgeID == "" || projectID == "" {
+	trimmedProjectID := strings.TrimSpace(projectID)
+	if edgeID == "" || trimmedProjectID == "" {
 		return entity.GraphMutationReceipt{}, errors.New("连接 ID 与工程 ID 不能为空")
+	}
+	projectID, err := requireProjectID(trimmedProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -99,15 +138,29 @@ func (h *WorkflowService) ReconnectTarget(request ReconnectTargetRequest) (entit
 	request.TargetNodeID = strings.TrimSpace(request.TargetNodeID)
 	request.ExpectedEdge.ID = strings.TrimSpace(request.ExpectedEdge.ID)
 	request.ExpectedEdge.SourceNodeID = strings.TrimSpace(request.ExpectedEdge.SourceNodeID)
+	request.ExpectedEdge.SourcePort = strings.TrimSpace(request.ExpectedEdge.SourcePort)
 	request.ExpectedEdge.TargetNodeID = strings.TrimSpace(request.ExpectedEdge.TargetNodeID)
 	request.ExpectedEdge.Kind = strings.TrimSpace(request.ExpectedEdge.Kind)
+	request.ExpectedEdge.EdgeRole = valueobject.EdgeRole(strings.TrimSpace(string(request.ExpectedEdge.EdgeRole)))
 	if request.ProjectID == "" || request.TargetNodeID == "" || request.ExpectedEdge.ID == "" ||
-		request.ExpectedEdge.SourceNodeID == "" || request.ExpectedEdge.TargetNodeID == "" || request.ExpectedEdge.Kind == "" {
+		request.ExpectedEdge.SourceNodeID == "" || request.ExpectedEdge.TargetNodeID == "" ||
+		request.ExpectedEdge.Kind == "" {
 		return entity.GraphMutationReceipt{}, errors.New("连接身份、目标与工程 ID 不能为空")
+	}
+	request.ExpectedEdge = request.ExpectedEdge.WithDefaults()
+	projectID, err := requireProjectID(request.ProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	projectValue, err := h.service.ReconnectTarget(ctx, request.ExpectedEdge, request.TargetNodeID, request.ProjectID)
+	projectValue, err := h.service.ReconnectTargetSlot(ctx, workflow.ReconnectTargetInput{
+		ProjectID:    projectID,
+		ExpectedEdge: request.ExpectedEdge,
+		TargetNodeID: request.TargetNodeID,
+		SourcePort:   strings.TrimSpace(request.SourcePort),
+		EdgeRole:     valueobject.EdgeRole(strings.TrimSpace(string(request.EdgeRole))),
+	})
 	if err != nil {
 		return entity.GraphMutationReceipt{}, err
 	}
@@ -116,13 +169,41 @@ func (h *WorkflowService) ReconnectTarget(request ReconnectTargetRequest) (entit
 
 func (h *WorkflowService) SetEdgeScriptVersion(edgeID string, version int, projectID string) (entity.GraphMutationReceipt, error) {
 	edgeID = strings.TrimSpace(edgeID)
-	projectID = strings.TrimSpace(projectID)
-	if edgeID == "" || projectID == "" {
+	trimmedProjectID := strings.TrimSpace(projectID)
+	if edgeID == "" || trimmedProjectID == "" {
 		return entity.GraphMutationReceipt{}, errors.New("连接 ID 与工程 ID 不能为空")
+	}
+	projectID, err := requireProjectID(trimmedProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	projectValue, err := h.service.SetEdgeScriptVersion(ctx, edgeID, version, projectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
+	}
+	for _, edge := range projectValue.Edges {
+		if edge.ID == edgeID {
+			return mutationReceipt(projectValue, edge.TargetNodeID), nil
+		}
+	}
+	return entity.GraphMutationReceipt{}, errors.New("EDGE_RECEIPT_MISSING_EDGE")
+}
+
+func (h *WorkflowService) SetEdgeSourceVersion(edgeID string, version int, projectID string) (entity.GraphMutationReceipt, error) {
+	edgeID = strings.TrimSpace(edgeID)
+	trimmedProjectID := strings.TrimSpace(projectID)
+	if edgeID == "" || trimmedProjectID == "" {
+		return entity.GraphMutationReceipt{}, errors.New("连接 ID 与工程 ID 不能为空")
+	}
+	projectID, err := requireProjectID(trimmedProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	projectValue, err := h.service.SetEdgeSourceVersion(ctx, edgeID, version, projectID)
 	if err != nil {
 		return entity.GraphMutationReceipt{}, err
 	}
@@ -228,6 +309,9 @@ func requireProjectID(projectID string) (string, error) {
 	projectID = strings.TrimSpace(projectID)
 	if projectID == "" {
 		return "", errors.New("工程 ID 不能为空")
+	}
+	if err := valueobject.ValidateID(projectID); err != nil {
+		return "", err
 	}
 	return projectID, nil
 }

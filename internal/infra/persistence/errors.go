@@ -26,5 +26,7 @@ var (
 	ErrPendingConflict            = errors.New("PENDING_CONFLICT")
 	ErrArtifactNotFound           = port.ErrArtifactNotFound
 	ErrArtifactCorrupt            = port.ErrArtifactCorrupt
+	ErrArtifactBinaryNotReadable  = port.ErrArtifactBinaryNotReadable
 	ErrArtifactInvalid            = errors.New("ARTIFACT_INVALID")
+	ErrMediaTooLarge              = port.ErrMediaTooLarge
 )

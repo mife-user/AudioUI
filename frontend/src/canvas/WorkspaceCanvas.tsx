@@ -30,6 +30,7 @@ import { CandidateNode } from './CandidateNode'
 import { CanvasContextMenu, type CanvasCreateType } from './CanvasContextMenu'
 import { ChainQuickBar } from './ChainQuickBar'
 import { AgentNode } from './AgentNode'
+import { MultimodalPlaceholderNode } from './MultimodalPlaceholderNode'
 import { ScriptNode } from './ScriptNode'
 import { PromptNode } from './PromptNode'
 import { TopicNode } from './TopicNode'
@@ -40,6 +41,12 @@ const nodeTypes = {
   prompt: PromptNode,
   agent: AgentNode,
   script: ScriptNode,
+  storyboard: MultimodalPlaceholderNode,
+  image: MultimodalPlaceholderNode,
+  image_gen: MultimodalPlaceholderNode,
+  audio: MultimodalPlaceholderNode,
+  video_gen: MultimodalPlaceholderNode,
+  video_compose: MultimodalPlaceholderNode,
 }
 const edgeTypes = { workspace: CanvasEdge }
 const EMPTY_HANDLE_LAYOUTS: Record<string, string> = {}
@@ -684,6 +691,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       <CanvasDisconnectConfirmation
         projectId={projectId}
         confirmIntent={confirmIntent}
+        confirmEdge={confirmIntent ? (snapshot.edges ?? []).find((edge) => edge.id === confirmIntent.edgeId) : undefined}
         sourceTitle={confirmIntent ? byId.get(confirmIntent.sourceId)?.title ?? confirmIntent.sourceId : ''}
         targetTitle={confirmIntent ? byId.get(confirmIntent.targetId)?.title ?? confirmIntent.targetId : ''}
         connectSubmitting={connectSubmitting}

@@ -13,6 +13,7 @@ import type {
   WorkspaceSnapshot,
 } from '../../bindings/audio-ui/internal/domain/entity'
 import {
+  EdgeRole,
   NodeType,
   OutputKind,
   PendingStatus,
@@ -159,10 +160,10 @@ function makeWorkspaceSnapshot(): WorkspaceSnapshot {
     project: { id: PROJECT_ID, name: 'U9 离线集成样例', revision: 4, activeNodeId: agent.id },
     nodes: [topic, candidate, prompt, agent, script],
     edges: [
-      { id: 'fixture_edge_topic_candidate', sourceNodeId: topic.id, targetNodeId: candidate.id, kind: 'candidate_source', scriptVersion: 0 },
-      { id: 'fixture_edge_candidate_prompt', sourceNodeId: candidate.id, targetNodeId: prompt.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'fixture_edge_prompt_agent', sourceNodeId: prompt.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'fixture_edge_agent_script', sourceNodeId: agent.id, targetNodeId: script.id, kind: 'connection', scriptVersion: 0 },
+      { id: 'fixture_edge_topic_candidate', sourceNodeId: topic.id, sourcePort: 'default', targetNodeId: candidate.id, kind: 'candidate_source', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'fixture_edge_candidate_prompt', sourceNodeId: candidate.id, sourcePort: 'default', targetNodeId: prompt.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'fixture_edge_prompt_agent', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'fixture_edge_agent_script', sourceNodeId: agent.id, sourcePort: 'default', targetNodeId: script.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
     ],
     nodePaths: {
       [topic.id]: [topic.id],
@@ -280,6 +281,12 @@ function sizesFor(type: Node['type']): Node['size'] {
   if (type === NodeType.NodeTypeCandidate) return { width: 235, height: 160 }
   if (type === NodeType.NodeTypePrompt) return { width: 280, height: 230 }
   if (type === NodeType.NodeTypeAgent) return { width: 235, height: 165 }
+  if (type === NodeType.NodeTypeStoryboard) return { width: 300, height: 240 }
+  if (type === NodeType.NodeTypeImage) return { width: 260, height: 210 }
+  if (type === NodeType.NodeTypeImageGen) return { width: 280, height: 230 }
+  if (type === NodeType.NodeTypeAudio) return { width: 280, height: 210 }
+  if (type === NodeType.NodeTypeVideoGen) return { width: 300, height: 250 }
+  if (type === NodeType.NodeTypeVideoCompose) return { width: 320, height: 260 }
   return { width: 270, height: 205 }
 }
 
@@ -346,7 +353,45 @@ export function U9IntegrationFixture() {
     return { projectId: PROJECT_ID, projectRevision, nodeId }
   }, [publishSnapshot])
 
-  const graphAPI = useMemo<GraphAPI>(() => ({
+  const graphAPI = useMemo<GraphAPI>(() => {
+    const connectEdge = async (
+      sourceNodeId: string,
+      sourcePort: string,
+      targetNodeId: string,
+      edgeRole: EdgeRole,
+    ): Promise<GraphMutationReceipt> => {
+      const normalizedPort = sourcePort || 'default'
+      const normalizedRole = edgeRole || EdgeRole.EdgeRoleDefault
+      const current = snapshotRef.current
+      if (!current.project || current.project.id !== PROJECT_ID) throw new Error('FIXTURE_PROJECT_CHANGED')
+      const exists = (current.edges ?? []).some((edge) =>
+        edge.sourceNodeId === sourceNodeId
+        && (edge.sourcePort || 'default') === normalizedPort
+        && edge.targetNodeId === targetNodeId
+        && (edge.edgeRole || EdgeRole.EdgeRoleDefault) === normalizedRole,
+      )
+      if (exists) {
+        return { projectId: PROJECT_ID, projectRevision: current.project.revision, nodeId: targetNodeId }
+      }
+      const sourceNode = (current.nodes ?? []).find((node) => node.id === sourceNodeId)
+      const latestScriptVersion = (sourceNode?.scriptVersions ?? []).reduce((max, version) => Math.max(max, version.n), 0)
+      const latestAssetVersion = (sourceNode?.assetVersions ?? []).reduce((max, version) => Math.max(max, version.n), 0)
+      const initialSourceVersion = latestScriptVersion || latestAssetVersion || 0
+      return commitGraph((snapshotState) => ({
+        ...snapshotState,
+        edges: [...(snapshotState.edges ?? []), {
+          id: `fixture_edge_${sourceNodeId}_${targetNodeId}_${snapshotState.project?.revision ?? 0}`,
+          sourceNodeId,
+          sourcePort: normalizedPort,
+          targetNodeId,
+          kind: 'connection',
+          edgeRole: normalizedRole,
+          sourceVersion: initialSourceVersion,
+        }],
+      }), targetNodeId)
+    }
+
+    return {
     addNode: async (request) => {
       const id = `fixture_node_${nextNodeId.current++}`
       const type = request.type as Node['type']
@@ -367,21 +412,18 @@ export function U9IntegrationFixture() {
         nodes: [...(current.nodes ?? []), node],
         edges: request.parent ? [
           ...(current.edges ?? []),
-          { id: `fixture_edge_${id}`, sourceNodeId: request.parent, targetNodeId: id, kind: 'connection', scriptVersion: 0 },
+          { id: `fixture_edge_${id}`, sourceNodeId: request.parent, sourcePort: 'default', targetNodeId: id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
         ] : current.edges,
         nodePaths: { ...current.nodePaths, [id]: [...(current.nodePaths?.[request.parent] ?? []), id] },
       }), id)
     },
-    connect: async (sourceId, targetId) => commitGraph((current) => ({
-      ...current,
-      edges: [...(current.edges ?? []), {
-        id: `fixture_edge_${sourceId}_${targetId}_${current.project?.revision ?? 0}`,
-        sourceNodeId: sourceId,
-        targetNodeId: targetId,
-        kind: 'connection',
-        scriptVersion: 0,
-      }],
-    }), targetId),
+    connect: async (sourceId, targetId) => connectEdge(sourceId, 'default', targetId, EdgeRole.EdgeRoleDefault),
+    connectSlot: async (request) => connectEdge(
+      request.sourceNodeId,
+      request.sourcePort || 'default',
+      request.targetNodeId,
+      request.edgeRole || EdgeRole.EdgeRoleDefault,
+    ),
     disconnect: async (edgeId) => commitGraph((current) => ({
       ...current,
       edges: (current.edges ?? []).filter((edge) => edge.id !== edgeId),
@@ -389,7 +431,12 @@ export function U9IntegrationFixture() {
     reconnectTarget: async (request) => commitGraph((current) => ({
       ...current,
       edges: (current.edges ?? []).map((edge) => edge.id === request.expectedEdge.id
-        ? { ...edge, targetNodeId: request.targetNodeId }
+        ? {
+            ...edge,
+            targetNodeId: request.targetNodeId,
+            sourcePort: request.sourcePort || edge.sourcePort || 'default',
+            edgeRole: request.edgeRole || edge.edgeRole || EdgeRole.EdgeRoleDefault,
+          }
         : edge),
       nodes: (current.nodes ?? []).map((node) => node.id === request.expectedEdge.targetNodeId
         ? { ...node, parent: undefined }
@@ -411,7 +458,11 @@ export function U9IntegrationFixture() {
     }), id),
     setEdgeScriptVersion: async (edgeId, version) => commitGraph((current) => ({
       ...current,
-      edges: (current.edges ?? []).map((edge) => edge.id === edgeId ? { ...edge, scriptVersion: version } : edge),
+      edges: (current.edges ?? []).map((edge) => edge.id === edgeId ? { ...edge, sourceVersion: version } : edge),
+    })),
+    setEdgeSourceVersion: async (edgeId, version) => commitGraph((current) => ({
+      ...current,
+      edges: (current.edges ?? []).map((edge) => edge.id === edgeId ? { ...edge, sourceVersion: version } : edge),
     })),
     selectNode: async (id, projectId) => {
       if (projectId !== PROJECT_ID) throw new Error('FIXTURE_PROJECT_CHANGED')
@@ -431,7 +482,8 @@ export function U9IntegrationFixture() {
       if (!node || !scriptVersion) throw new Error('FIXTURE_SCRIPT_VERSION_NOT_FOUND')
       return { nodeId, version: scriptVersion, payload: SCRIPT_PAYLOAD } satisfies ScriptVersionDetail
     },
-  }), [commitGraph, publishSnapshot])
+    }
+  }, [commitGraph, publishSnapshot])
 
   const onPendingRead = useCallback(async (id: string, projectId: string): Promise<PendingDetail> => {
     if (projectId !== PROJECT_ID || id !== PENDING_ID) throw new Error('FIXTURE_PENDING_NOT_FOUND')

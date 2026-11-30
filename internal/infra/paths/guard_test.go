@@ -79,13 +79,58 @@ func TestGuardRejectsJunction(t *testing.T) {
 
 func TestGuardRejectsEscapes(t *testing.T) {
 	root := t.TempDir()
-	guard, err := NewGuard(root, filepath.Join(root, "workspace"))
+	workspace := filepath.Join(root, "workspace")
+	guard, err := NewGuard(root, workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"", "../x", `C:\Windows\win.ini`, "\\\\server\\share\\x", "runtime/x", "artifacts/x"} {
+	for _, path := range []string{
+		"",
+		"../x",
+		`C:\Windows\win.ini`,
+		"\\\\server\\share\\x",
+		"runtime/x",
+		"artifacts/x",
+		"tools/ffmpeg/ffmpeg.exe",
+		"secrets.dpapi",
+		"nested/secrets.json",
+		"secrets",
+		"tools.",
+		"tools./ffmpeg.exe",
+		"tools./../notes/a.md",
+		"secrets.dpapi.",
+		"secrets::$DATA",
+		"secrets.dpapi::$DATA",
+		"notes/a.",
+		"notes/a. ",
+		"notes/a /b.md",
+		"notes/a.md::$DATA",
+		"'secrets.dpapi'",
+		`"secrets.dpapi"`,
+		"notes/*.md",
+		"notes/a?.md",
+		"notes/<bad>.txt",
+		"notes/a\x00b.txt",
+		"notes/a\nb.txt",
+		filepath.Join(workspace, "notes", "a.md."),
+		filepath.Join(workspace, "notes", "a.md::$DATA"),
+	} {
 		if _, err := guard.Resolve(path); !errors.Is(err, ErrPathDenied) {
 			t.Fatalf("Resolve(%q) error = %v, want PATH_DENIED", path, err)
+		}
+	}
+}
+
+func TestGuardAllowsNormalDotPaths(t *testing.T) {
+	root := t.TempDir()
+	workspace := filepath.Join(root, "workspace")
+	guard, err := NewGuard(root, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{".", ".git", ".git/HEAD", "notes/a.md", "steps/n_current/note.md"} {
+		if _, err := guard.Resolve(path); err != nil {
+			t.Fatalf("Resolve(%q) error = %v, want nil", path, err)
 		}
 	}
 }

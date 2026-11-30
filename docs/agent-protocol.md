@@ -19,7 +19,7 @@ v3 `ExecutionSnapshot` 保留 U15 行为；v4 快照在冻结工程 revision、�
 
 ### 视频合成质检闭环与受控分镜展开协议（RM-020 草案，未实现）
 
-> **状态**：草案（用户已确认 5 项核心方向，协议细则待评审；当前尚未实现代码，M2 既有限定范围不受影响）。完整方案见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+> **状态**：草案（用户已确认 5 项核心方向，协议细则待评审；`V1-2` 已落地 `RunGuard`/工作区/Bash 拒绝访问 `tools/` 与 `secrets.*` 及 `ArtifactStore`/`ReadRunArtifact` 对 `media_blob` 产物返回 `ARTIFACT_BINARY_NOT_READABLE`——均已完成代码与离线自检、待用户验收；其余 MCP 新工具与执行器尚未实现，M2 既有限定范围不受影响）。完整方案见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 1. **只读/校验 MCP 闭环工具（面向 `video_compose` 运行期）**：
    - `inspect_media_assets`：读取冻结快照授权的全部上游视频时长/分辨率及 `timing@1` 逐词毫秒时间戳，禁止访问快照外文件；run-scoped `read_artifact` 硬拒绝直接读取二进制媒体 blob（须改用本工具）。

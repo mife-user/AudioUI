@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import reactFlowStyles from '@xyflow/react/dist/style.css?inline'
 import workspaceStyles from '../styles/workspace.css?inline'
-import { OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import { EdgeRole, OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { Node, RunStartResult, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
 import type { GraphAPI } from './graphApi'
 import { WorkspaceCanvas } from './WorkspaceCanvas'
@@ -91,10 +91,10 @@ function makeSnapshot(): WorkspaceSnapshot {
     project: { id: 'p_real_flow', name: '真实画布测试', revision: 4, activeNodeId: topic.id },
     nodes: [topic, candidate, prompt, agent, script],
     edges: [
-      { id: 'e_candidate', sourceNodeId: topic.id, targetNodeId: candidate.id, kind: 'candidate_source', scriptVersion: 0 },
-      { id: 'e_prompt', sourceNodeId: candidate.id, targetNodeId: prompt.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'e_agent', sourceNodeId: prompt.id, targetNodeId: agent.id, kind: 'connection', scriptVersion: 0 },
-      { id: 'e_script', sourceNodeId: agent.id, targetNodeId: script.id, kind: 'connection', scriptVersion: 0 },
+      { id: 'e_candidate', sourceNodeId: topic.id, sourcePort: 'default', targetNodeId: candidate.id, kind: 'candidate_source', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'e_prompt', sourceNodeId: candidate.id, sourcePort: 'default', targetNodeId: prompt.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'e_agent', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: agent.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
+      { id: 'e_script', sourceNodeId: agent.id, sourcePort: 'default', targetNodeId: script.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
     ],
     nodePaths: { [topic.id]: [topic.id], [candidate.id]: path.slice(0, 2), [prompt.id]: path.slice(0, 3), [agent.id]: path.slice(0, 4), [script.id]: path },
     pending: [],
@@ -921,7 +921,7 @@ describe('WorkspaceCanvas with real React Flow', () => {
   it('offsets shared-target reconnect grips by edge identity and protects locked and Candidate edges', async () => {
     const snapshot = makeSnapshot()
     snapshot.edges = [...(snapshot.edges ?? []), {
-      id: 'e_topic_agent', sourceNodeId: 'n_topic', targetNodeId: 'n_agent', kind: 'connection', scriptVersion: 0,
+      id: 'e_topic_agent', sourceNodeId: 'n_topic', sourcePort: 'default', targetNodeId: 'n_agent', kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0,
     }]
     const view = render(<WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />)
     const firstGrip = await waitFor(() => {
@@ -962,7 +962,7 @@ describe('WorkspaceCanvas with real React Flow', () => {
 
     await waitFor(() => expect(api.reconnectTarget).toHaveBeenCalledWith({
       projectId: 'p_real_flow',
-      expectedEdge: { id: 'e_agent', sourceNodeId: 'n_prompt', targetNodeId: 'n_agent', kind: 'connection', scriptVersion: 0 },
+      expectedEdge: { id: 'e_agent', sourceNodeId: 'n_prompt', sourcePort: 'default', targetNodeId: 'n_agent', kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
       targetNodeId: 'n_script',
     }))
     expect(container.querySelectorAll('.react-flow__edge-path')).toHaveLength(4)
@@ -994,7 +994,7 @@ describe('WorkspaceCanvas with real React Flow', () => {
 
     await waitFor(() => expect(api.reconnectTarget).toHaveBeenCalledWith({
       projectId: 'p_real_flow',
-      expectedEdge: { id: 'e_agent', sourceNodeId: 'n_prompt', targetNodeId: 'n_agent', kind: 'connection', scriptVersion: 0 },
+      expectedEdge: { id: 'e_agent', sourceNodeId: 'n_prompt', sourcePort: 'default', targetNodeId: 'n_agent', kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 0 },
       targetNodeId,
     }))
   })
@@ -1064,6 +1064,23 @@ describe('WorkspaceCanvas with real React Flow', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('连接已发生变化'))
     expect(api.reconnectTarget).not.toHaveBeenCalled()
     expect(view.container.querySelectorAll('.react-flow__edge-path')).toHaveLength(4)
+
+    const versionChanged: WorkspaceSnapshot = {
+      ...initial,
+      project: { ...initial.project!, revision: 6 },
+      edges: (initial.edges ?? []).map((edge) => edge.id === 'e_agent'
+        ? { ...edge, edgeRole: EdgeRole.EdgeRolePrompt, sourceVersion: 2 }
+        : edge),
+    }
+    view.rerender(<WorkspaceCanvas snapshot={initial} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={api} />)
+    const freshGrip = view.container.querySelector<SVGCircleElement>('[data-testid="reconnect-grip-e_agent"]')
+    if (!freshGrip) throw new Error('reconnect grip missing after reset')
+    fireEvent.pointerDown(freshGrip, { button: 0, pointerId: 2, clientX: 120, clientY: 160 })
+    view.rerender(<WorkspaceCanvas snapshot={versionChanged} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={api} />)
+    fireEvent.pointerUp(freshGrip, { button: 0, pointerId: 2, clientX: 200, clientY: 200 })
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('连接已发生变化'))
+    expect(api.reconnectTarget).not.toHaveBeenCalled()
   })
 
   it('cancels a reconnect gesture when the project changes', async () => {
@@ -1101,7 +1118,7 @@ describe('WorkspaceCanvas with real React Flow', () => {
     if (!candidateSourceEdge) throw new Error('Candidate source edge missing from fixture')
     snapshot.edges = [
       candidateSourceEdge,
-      { id: 'e_script_prompt', sourceNodeId: 'n_script', targetNodeId: 'n_prompt', kind: 'connection', scriptVersion: 0 },
+      { id: 'e_script_prompt', sourceNodeId: 'n_script', sourcePort: 'default', targetNodeId: 'n_prompt', kind: 'connection', edgeRole: EdgeRole.EdgeRoleDefault, sourceVersion: 1 },
     ]
     const api = makeAPI()
     const { container } = render(<WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={api} />)
@@ -1113,6 +1130,7 @@ describe('WorkspaceCanvas with real React Flow', () => {
     fireEvent.click(edge, { clientX: 150, clientY: 180 })
 
     const version = await screen.findByRole('combobox', { name: '为 n_script → n_prompt 固定 Script 版本' })
+    expect(version).toHaveValue('1')
     fireEvent.change(version, { target: { value: '2' } })
     await waitFor(() => expect(api.setEdgeScriptVersion).toHaveBeenCalledWith('e_script_prompt', 2, 'p_real_flow'))
     fireEvent.click(screen.getByRole('button', { name: '断开 n_script 到 n_prompt' }))
@@ -1125,5 +1143,104 @@ describe('WorkspaceCanvas with real React Flow', () => {
     expect(await screen.findByText('候选生成来源 · 不可断开或改接。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /断开 n_topic 到 n_candidate/ })).not.toBeInTheDocument()
     expect(container.querySelector('[data-testid="reconnect-grip-e_candidate"]')).not.toBeInTheDocument()
+  })
+
+  it('renders v6 multimodal placeholder nodes without 003 errors and draws slot edges', async () => {
+    const storyboard = makeNode('n_storyboard', 'storyboard', '', {
+      title: '分镜板',
+      assetVersions: [{ n: 1, artifactId: 'sha256:sb-v1', runId: 'r_sb' }],
+    })
+    const image = makeNode('n_image', 'image', '', {
+      title: '关键帧图像',
+      assetVersions: [
+        { n: 1, artifactId: 'sha256:img-v1', runId: 'r_img_1' },
+        { n: 2, artifactId: 'sha256:img-v2', runId: 'r_img_2' },
+      ],
+    })
+    const imageGen = makeNode('n_image_gen', 'image_gen', '', { title: '生图节点' })
+    const audio = makeNode('n_audio', 'audio', '', { title: '旁白配音' })
+    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '图生视频' })
+    const videoCompose = makeNode('n_video_compose', 'video_compose', '', { title: '成片合成' })
+    const snapshot: WorkspaceSnapshot = {
+      project: { id: 'p_real_flow', name: 'v6 多模态画布', revision: 1, activeNodeId: storyboard.id },
+      nodes: [storyboard, image, imageGen, audio, videoGen, videoCompose],
+      edges: [
+        { id: 'e_sb_img_gen', sourceNodeId: storyboard.id, sourcePort: 'default', targetNodeId: imageGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRolePrompt, sourceVersion: 1 },
+        { id: 'e_img_video', sourceNodeId: image.id, sourcePort: 'default', targetNodeId: videoGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleFirstFrame, sourceVersion: 2 },
+        { id: 'e_audio_compose', sourceNodeId: audio.id, sourcePort: 'default', targetNodeId: videoCompose.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleAudioTrack, sourceVersion: 0 },
+        { id: 'e_video_compose', sourceNodeId: videoGen.id, sourcePort: 'default', targetNodeId: videoCompose.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleTimelineClip, sourceVersion: 0 },
+      ],
+      nodePaths: {},
+      pending: [],
+      runs: [],
+      chains: [],
+      lockedNodeIds: [],
+    }
+    const { container } = render(
+      <WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />,
+    )
+
+    await waitFor(() => {
+      for (const node of snapshot.nodes ?? []) {
+        expect(container.querySelector(`.react-flow__node[data-id="${node.id}"]`)).toBeVisible()
+        expect(container.querySelector(`[data-id="${node.id}"] [data-handleid="${node.type}-input"]`)).toBeInTheDocument()
+        expect(container.querySelector(`[data-id="${node.id}"] [data-handleid="${node.type}-output"]`)).toBeInTheDocument()
+      }
+    })
+    for (const label of ['分镜', '图像', '生图', '配音', '视频生成', '视频合成']) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    expect(screen.getByText('已保存版本：2')).toBeInTheDocument()
+    expect(screen.getAllByText('多模态节点交互将在 V1-4 开放')).toHaveLength(6)
+    expect(screen.queryByText(/画布渲染错误\s*003|Node type.*not found/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(container.querySelectorAll('.react-flow__edge-path')).toHaveLength(4))
+  })
+
+  it('displays non-default sourcePort, edgeRole and fixed multimodal sourceVersion in relation popover and disconnect dialog', async () => {
+    const image = makeNode('n_image', 'image', '', {
+      title: '首帧图',
+      assetVersions: [
+        { n: 1, artifactId: 'sha256:img-v1', runId: 'r_img_1' },
+        { n: 2, artifactId: 'sha256:img-v2', runId: 'r_img_2' },
+      ],
+    })
+    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '镜头视频' })
+    const snapshot: WorkspaceSnapshot = {
+      project: { id: 'p_real_flow', name: '槽位测试', revision: 1, activeNodeId: image.id },
+      nodes: [image, videoGen],
+      edges: [
+        {
+          id: 'e_slot_first_frame',
+          sourceNodeId: image.id,
+          sourcePort: 'alt',
+          targetNodeId: videoGen.id,
+          kind: 'connection',
+          edgeRole: EdgeRole.EdgeRoleFirstFrame,
+          sourceVersion: 2,
+        },
+      ],
+      nodePaths: {},
+      pending: [],
+      runs: [],
+      chains: [],
+      lockedNodeIds: [],
+    }
+    const { container } = render(
+      <WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />,
+    )
+
+    const edge = await waitFor(() => {
+      const current = container.querySelector<SVGGElement>('.react-flow__edge[data-id="e_slot_first_frame"]')
+      if (!current) throw new Error('slot edge missing from fixture')
+      return current
+    })
+    fireEvent.click(edge, { clientX: 150, clientY: 180 })
+
+    expect(await screen.findByText('端口 alt · 槽位 first_frame')).toBeInTheDocument()
+    expect(screen.getByText('已固定版本 v2')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '断开 首帧图 到 镜头视频' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认断开连接' })
+    expect(dialog).toHaveTextContent('端口 alt · 槽位 first_frame')
   })
 })

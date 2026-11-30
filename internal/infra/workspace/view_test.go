@@ -66,7 +66,15 @@ func TestViewReadUsesCurrentAncestorAndRuntimeOrder(t *testing.T) {
 	if _, err := view.ReadFile(ctx, "secret.txt", 0); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("sibling read error = %v, want not exist", err)
 	}
-	for _, input := range []string{"../secret.txt", "steps/n_sibling/secret.txt", "runtime/runtime.txt", `C:\Windows\win.ini`} {
+	for _, input := range []string{
+		"../secret.txt",
+		"steps/n_sibling/secret.txt",
+		"runtime/runtime.txt",
+		"tools/ffmpeg/ffmpeg.exe",
+		"secrets.dpapi",
+		"nested/secrets.json",
+		`C:\Windows\win.ini`,
+	} {
 		if _, err := view.ReadFile(ctx, input, 0); !errors.Is(err, paths.ErrPathDenied) {
 			t.Fatalf("ReadFile(%q) error = %v, want PATH_DENIED", input, err)
 		}

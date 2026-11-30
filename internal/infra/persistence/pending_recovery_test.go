@@ -156,7 +156,7 @@ func TestCommittedRootlessDAGScriptReplyRecovery(t *testing.T) {
 			{ID: "n_parallel", Type: valueobject.NodeTypeScript, Title: "并行输出", Size: entity.DefaultNodeSize(valueobject.NodeTypeScript), ScriptVersions: []entity.ScriptVersion{{N: 1, ArtifactID: "sha256:parallel-v1", RunID: "r_parallel"}}, Rounds: []entity.Round{}},
 		},
 		Edges: []entity.Edge{
-			{ID: "e_source_prompt", SourceNodeID: "n_source", TargetNodeID: "n_prompt", Kind: entity.EdgeKindConnection, ScriptVersion: 1},
+			{ID: "e_source_prompt", SourceNodeID: "n_source", TargetNodeID: "n_prompt", Kind: entity.EdgeKindConnection, SourceVersion: 1},
 			{ID: "e_prompt_agent", SourceNodeID: "n_prompt", TargetNodeID: "n_agent", Kind: entity.EdgeKindConnection},
 			{ID: "e_agent_output", SourceNodeID: "n_agent", TargetNodeID: "n_output", Kind: entity.EdgeKindConnection},
 			{ID: "e_agent_parallel", SourceNodeID: "n_agent", TargetNodeID: "n_parallel", Kind: entity.EdgeKindConnection},

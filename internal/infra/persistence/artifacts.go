@@ -87,7 +87,21 @@ func (s *ArtifactStore) Get(ctx context.Context, id string) (entity.Artifact, []
 	payloadFile, err := os.Open(s.payloadPath(hexHash))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return entity.Artifact{}, nil, fmt.Errorf("%w: %s", ErrArtifactNotFound, id)
+			dir := s.artifactDir(hexHash)
+			info, statErr := os.Lstat(dir)
+			if statErr != nil {
+				if os.IsNotExist(statErr) {
+					return entity.Artifact{}, nil, fmt.Errorf("%w: %s", ErrArtifactNotFound, id)
+				}
+				return entity.Artifact{}, nil, statErr
+			}
+			if !info.IsDir() {
+				return entity.Artifact{}, nil, fmt.Errorf("%w: %s is not a directory", ErrArtifactCorrupt, dir)
+			}
+			if s.isMediaBlobLocked(hexHash) {
+				return entity.Artifact{}, nil, fmt.Errorf("%w: %s requires inspect_media_assets", ErrArtifactBinaryNotReadable, id)
+			}
+			return entity.Artifact{}, nil, fmt.Errorf("%w: missing payload.json for %s", ErrArtifactCorrupt, id)
 		}
 		return entity.Artifact{}, nil, err
 	}
@@ -127,6 +141,9 @@ func (s *ArtifactStore) Exists(ctx context.Context, id string) (bool, error) {
 }
 
 func (s *ArtifactStore) existingLocked(hexHash string) (entity.Artifact, error) {
+	if s.isMediaBlobLocked(hexHash) {
+		return entity.Artifact{}, fmt.Errorf("%w: %s stores a binary media blob", ErrArtifactCorrupt, artifactIDPrefix+hexHash)
+	}
 	existing, err := s.loadLocked(hexHash)
 	if err != nil {
 		return entity.Artifact{}, err
@@ -162,6 +179,15 @@ func (s *ArtifactStore) artifactDir(hexHash string) string {
 
 func (s *ArtifactStore) payloadPath(hexHash string) string {
 	return filepath.Join(s.artifactDir(hexHash), "payload.json")
+}
+
+func (s *ArtifactStore) isMediaBlobLocked(hexHash string) bool {
+	var meta entity.MediaArtifactMeta
+	found, err := readJSONFile(filepath.Join(s.artifactDir(hexHash), "meta.json"), &meta)
+	if err != nil || !found {
+		return false
+	}
+	return validateStoredMediaMeta(meta) == nil
 }
 
 func hashPayload(payload []byte) string {

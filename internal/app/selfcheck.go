@@ -25,9 +25,11 @@ type selfCheckReport struct {
 	LogsDir     string          `json:"logsDir"`
 	LogFile     string          `json:"logFile"`
 	WebView2Dir string          `json:"webview2Dir"`
+	ToolsDir    string          `json:"toolsDir"`
 	Directories map[string]bool `json:"directories"`
 	CLI         cliReport       `json:"cli"`
 	WebView2    webView2Report  `json:"webview2"`
+	FFmpeg      ffmpegReport    `json:"ffmpeg"`
 	OK          bool            `json:"ok"`
 }
 
@@ -45,6 +47,15 @@ type webView2Report struct {
 	Error     string `json:"error"`
 }
 
+type ffmpegReport struct {
+	Installed   bool   `json:"installed"`
+	Source      string `json:"source"`
+	FFmpegPath  string `json:"ffmpegPath"`
+	FFprobePath string `json:"ffprobePath"`
+	Version     string `json:"version"`
+	Error       string `json:"error"`
+}
+
 func runSelfCheck(
 	ctx context.Context,
 	layout valueobject.Layout,
@@ -52,9 +63,14 @@ func runSelfCheck(
 	cliProbe port.CLIProbe,
 	webviewProbe port.WebView2Probe,
 	logger *logging.Logger,
+	ffmpegProbe ...port.FFmpegProbe,
 ) int {
 	cli := cliProbe.Detect(ctx)
 	webview := webviewProbe.Detect(ctx)
+	var ffmpegStatus valueobject.FFmpegStatus
+	if len(ffmpegProbe) > 0 && ffmpegProbe[0] != nil {
+		ffmpegStatus = ffmpegProbe[0].Detect(ctx)
+	}
 
 	directories := map[string]bool{
 		"data":     isDir(layout.DataDir),
@@ -72,6 +88,7 @@ func runSelfCheck(
 		LogsDir:     layout.LogsDir,
 		LogFile:     layout.LogFile,
 		WebView2Dir: layout.WebView2Dir,
+		ToolsDir:    layout.ToolsDir,
 		Directories: directories,
 		CLI: cliReport{
 			Installed: cli.Installed,
@@ -84,6 +101,14 @@ func runSelfCheck(
 			Path:      webview.Path,
 			Version:   webview.Version,
 			Error:     webview.Error,
+		},
+		FFmpeg: ffmpegReport{
+			Installed:   ffmpegStatus.Installed,
+			Source:      ffmpegStatus.Source,
+			FFmpegPath:  ffmpegStatus.FFmpegPath,
+			FFprobePath: ffmpegStatus.FFprobePath,
+			Version:     ffmpegStatus.Version,
+			Error:       ffmpegStatus.Error,
 		},
 	}
 	report.OK = webview.Installed && directories["data"] && directories["logs"] && directories["webview2"]
@@ -107,6 +132,8 @@ func runSelfCheck(
 		zap.Bool("ok", report.OK),
 		zap.Bool("cli_installed", cli.Installed),
 		zap.Bool("webview2_installed", webview.Installed),
+		zap.Bool("ffmpeg_installed", ffmpegStatus.Installed),
+		zap.String("ffmpeg_source", ffmpegStatus.Source),
 		zap.String("report", reportPath),
 	)
 

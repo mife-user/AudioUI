@@ -20,6 +20,9 @@ type Layout struct {
 	ConfigFile   string
 	ProjectsDir  string
 	RuntimeDir   string
+	ToolsDir     string
+	FFmpegDir    string
+	SecretsFile  string
 	BackupDir    string
 }
 
@@ -39,12 +42,23 @@ type WebView2Status struct {
 	Error     string
 }
 
+// FFmpegStatus is the result of probing bundled or PATH ffmpeg/ffprobe binaries.
+type FFmpegStatus struct {
+	Installed   bool
+	Source      string
+	FFmpegPath  string
+	FFprobePath string
+	Version     string
+	Error       string
+}
+
 // EnvironmentInfo is the startup environment shown in the M0 self-check shell.
 type EnvironmentInfo struct {
 	Version   string
 	Layout    Layout
 	CLI       CLIStatus
 	WebView2  WebView2Status
+	FFmpeg    FFmpegStatus
 	CheckedAt time.Time
 }
 
