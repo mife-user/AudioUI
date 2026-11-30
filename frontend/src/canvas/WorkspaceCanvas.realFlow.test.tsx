@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import reactFlowStyles from '@xyflow/react/dist/style.css?inline'
 import workspaceStyles from '../styles/workspace.css?inline'
-import { EdgeRole, OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import { EdgeRole, NodeType, OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { Node, RunStartResult, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
 import type { GraphAPI } from './graphApi'
 import { WorkspaceCanvas } from './WorkspaceCanvas'
@@ -118,6 +118,13 @@ function makeAPI(): GraphAPI {
     updateNodeParams: vi.fn().mockResolvedValue({ projectId: 'p_real_flow', projectRevision: 5, nodeId: 'n_topic' }),
     getTopicCandidates: vi.fn().mockResolvedValue([]),
     getScriptVersion: vi.fn().mockResolvedValue({ nodeId: 'n_script', version: { n: 1, artifactId: 'sha256:script', runId: 'r_script' }, payload: '{"title":"脚本","scenes":[{"narration":"正文","duration":1}]}' }),
+    getNodeAssetVersion: vi.fn().mockResolvedValue({
+      nodeId: 'n_image',
+      nodeType: NodeType.NodeTypeImage,
+      version: { n: 2, artifactId: 'sha256:img-v2', runId: 'r_img_2' },
+      kind: OutputKind.OutputKindImageAsset,
+      payload: '{"mediaArtifactId":"sha256:raw-img","width":1280,"height":720,"format":"png","mimeType":"image/png","sizeBytes":1024,"sourceMode":"local_import"}',
+    }),
   }
 }
 
@@ -1190,13 +1197,17 @@ describe('WorkspaceCanvas with real React Flow', () => {
     for (const label of ['分镜', '图像', '生图', '配音', '视频生成', '视频合成']) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
-    expect(screen.getByText('已保存版本：2')).toBeInTheDocument()
-    expect(screen.getAllByText('多模态节点交互将在 V1-4 开放')).toHaveLength(6)
+    expect(screen.getByText('已保存版本：1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'v2' })).toBeInTheDocument()
+    expect(screen.getAllByText('多模态节点交互将在后续阶段开放')).toHaveLength(4)
+    expect(container.querySelector('[data-id="n_video_gen"] [data-handleid="video_gen-slot-first_frame"]')).toBeInTheDocument()
     expect(screen.queryByText(/画布渲染错误\s*003|Node type.*not found/i)).not.toBeInTheDocument()
     await waitFor(() => expect(container.querySelectorAll('.react-flow__edge-path')).toHaveLength(4))
   })
 
   it('displays non-default sourcePort, edgeRole and fixed multimodal sourceVersion in relation popover and disconnect dialog', async () => {
+    const api = makeAPI()
+    api.setEdgeSourceVersion = vi.fn().mockResolvedValue({ projectId: 'p_real_flow', projectRevision: 2, nodeId: 'n_video_gen' })
     const image = makeNode('n_image', 'image', '', {
       title: '首帧图',
       assetVersions: [
@@ -1204,7 +1215,7 @@ describe('WorkspaceCanvas with real React Flow', () => {
         { n: 2, artifactId: 'sha256:img-v2', runId: 'r_img_2' },
       ],
     })
-    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '镜头视频' })
+    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '镜头视频', collapsed: true })
     const snapshot: WorkspaceSnapshot = {
       project: { id: 'p_real_flow', name: '槽位测试', revision: 1, activeNodeId: image.id },
       nodes: [image, videoGen],
@@ -1226,8 +1237,19 @@ describe('WorkspaceCanvas with real React Flow', () => {
       lockedNodeIds: [],
     }
     const { container } = render(
-      <WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={makeAPI()} />,
+      <WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={api} />,
     )
+
+    for (const handleId of [
+      'video_gen-input',
+      'video_gen-slot-prompt',
+      'video_gen-slot-first_frame',
+      'video_gen-slot-last_frame',
+      'video_gen-slot-reference_image',
+      'video_gen-output',
+    ]) {
+      expect(container.querySelector(`[data-id="n_video_gen"] [data-handleid="${handleId}"]`)).toBeInTheDocument()
+    }
 
     const edge = await waitFor(() => {
       const current = container.querySelector<SVGGElement>('.react-flow__edge[data-id="e_slot_first_frame"]')
@@ -1238,6 +1260,10 @@ describe('WorkspaceCanvas with real React Flow', () => {
 
     expect(await screen.findByText('端口 alt · 槽位 first_frame')).toBeInTheDocument()
     expect(screen.getByText('已固定版本 v2')).toBeInTheDocument()
+
+    const versionSelect = screen.getByRole('combobox', { name: '为 首帧图 → 镜头视频 固定输入版本' })
+    fireEvent.change(versionSelect, { target: { value: '1' } })
+    await waitFor(() => expect(api.setEdgeSourceVersion).toHaveBeenCalledWith('e_slot_first_frame', 1, 'p_real_flow'))
 
     fireEvent.click(screen.getByRole('button', { name: '断开 首帧图 到 镜头视频' }))
     const dialog = await screen.findByRole('dialog', { name: '确认断开连接' })

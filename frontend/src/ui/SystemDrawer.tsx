@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { EnvironmentDTO, LogEntryDTO } from '../api/system'
 import { EnvironmentPanel } from './EnvironmentPanel'
 import { LogPanel } from './LogPanel'
+import { MediaCredentialPanel } from './MediaCredentialPanel'
 
 type Props = {
   open: boolean
@@ -45,6 +46,7 @@ export function SystemDrawer({ open, env, logs, refreshing, logsLoading, error, 
           ) : (
             <div className="agent-console-empty">正在读取环境…</div>
           )}
+          <MediaCredentialPanel />
           <LogPanel entries={logs} loading={logsLoading} error={logError} onRefresh={onRefreshLogs} />
         </div>
       </aside>

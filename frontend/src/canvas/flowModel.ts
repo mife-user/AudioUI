@@ -1,7 +1,8 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { MarkerType, type Edge, type Node as FlowNode } from '@xyflow/react'
-import type { CandidateSource, Edge as ProjectEdge, Node, NodeParams, PendingSummary, RunStartOptions, RunStartResult, ScriptVersionDetail, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
-import { NodeType, OutputKind, PendingStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import type { AssetVersionDetail, CandidateSource, Edge as ProjectEdge, GraphMutationReceipt, Node, NodeParams, PendingSummary, RunStartOptions, RunStartResult, ScriptVersionDetail, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
+import { EdgeRole, NodeType, OutputKind, PendingStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import type { MediaGenAPI } from '../api/mediagen'
 import type { TopicCandidateFixture } from './graphApi'
 import type { CanvasEdgeData } from './edgeRouting'
 import { canvasNodeRects } from './nodeRects'
@@ -39,6 +40,65 @@ export function isMultimodalNodeType(type: string | undefined): type is Multimod
 
 function isDefaultEdgeSlot(edge: Pick<ProjectEdge, 'sourcePort' | 'edgeRole'>): boolean {
   return (edge.sourcePort || 'default') === 'default' && (edge.edgeRole || 'default') === 'default'
+}
+
+export const VIDEO_GEN_NAMED_ROLES = [
+  EdgeRole.EdgeRolePrompt,
+  EdgeRole.EdgeRoleFirstFrame,
+  EdgeRole.EdgeRoleLastFrame,
+  EdgeRole.EdgeRoleReferenceImage,
+] as const
+
+export type VideoGenNamedRole = (typeof VIDEO_GEN_NAMED_ROLES)[number]
+
+const VIDEO_GEN_NAMED_ROLE_SET: ReadonlySet<string> = new Set(VIDEO_GEN_NAMED_ROLES)
+
+export function edgeRoleLabel(role: EdgeRole | string | undefined): string {
+  switch (role) {
+    case EdgeRole.EdgeRolePrompt: return '提示词'
+    case EdgeRole.EdgeRoleFirstFrame: return '首帧'
+    case EdgeRole.EdgeRoleLastFrame: return '尾帧'
+    case EdgeRole.EdgeRoleReferenceImage: return '参考图'
+    case EdgeRole.EdgeRoleReferenceAudio: return '参考音频'
+    case EdgeRole.EdgeRoleReferenceVideo: return '参考视频'
+    case EdgeRole.EdgeRoleTimelineClip: return '时间线片段'
+    case EdgeRole.EdgeRoleAudioTrack: return '音轨'
+    default: return '通用输入'
+  }
+}
+
+export function videoGenSlotHandleId(role: EdgeRole | string | undefined): string {
+  if (role && VIDEO_GEN_NAMED_ROLE_SET.has(role)) {
+    return `video_gen-slot-${role}`
+  }
+  return 'video_gen-input'
+}
+
+export function targetHandleIdForEdge(target: Node, edgeRole?: EdgeRole | string): string | null {
+  if (target.type === 'video_gen') {
+    return videoGenSlotHandleId(edgeRole)
+  }
+  return inputHandleId(target)
+}
+
+export function parseTargetHandleRole(targetType: Node['type'], handleId: string | null | undefined): EdgeRole {
+  if (targetType === 'video_gen' && handleId?.startsWith('video_gen-slot-')) {
+    const role = handleId.slice('video_gen-slot-'.length)
+    if (VIDEO_GEN_NAMED_ROLE_SET.has(role)) {
+      return role as EdgeRole
+    }
+  }
+  return EdgeRole.EdgeRoleDefault
+}
+
+export type IncomingSlotEdgeSummary = {
+  edgeId: string
+  sourceNodeId: string
+  sourceTitle: string
+  sourceType: Node['type']
+  edgeRole: EdgeRole
+  sourceVersion: number
+  sourceOutputCount: number
 }
 
 export type TopicCandidateOption = {
@@ -82,12 +142,18 @@ export type CanvasNodeData = {
   globalRunBusy?: boolean
   runSubmitting?: boolean
   runInputs?: RunInputOption[]
+  incomingSlotEdges?: IncomingSlotEdgeSummary[]
+  mediaGenAPI?: MediaGenAPI
   onUpdateTopicParams?: (nodeId: string, title: string, params: NodeParams, projectId: string) => Promise<boolean | void>
   onUpdateNodeParams?: (nodeId: string, title: string, params: NodeParams, projectId: string) => Promise<boolean | void>
   onStartRun?: (nodeId: string, projectId: string, options?: RunStartOptions) => Promise<RunStartResult>
   onGetScriptVersion?: (nodeId: string, version: number, projectId: string) => Promise<ScriptVersionDetail>
+  onGetNodeAssetVersion?: (nodeId: string, version: number, projectId: string) => Promise<AssetVersionDetail>
   onRegisterPromptFlush?: (nodeId: string, projectId: string, flush: () => Promise<boolean>) => () => void
   onRegisterTopicFlush?: (nodeId: string, projectId: string, flush: () => Promise<boolean>) => () => void
+  onRegisterNodeDraftFlush?: (nodeId: string, projectId: string, flush: () => Promise<boolean>) => () => void
+  onFlushUpstreamPrompts?: (targetNodeId: string, projectId: string) => Promise<boolean>
+  onSyncGraphReceipt?: (receipt: GraphMutationReceipt, label: string, focusNodeId?: string) => Promise<boolean>
   onNodeHandlesMeasured?: (nodeId: string, layoutKey: string, projectId: string) => void
   onSetNodeLayout?: (nodeId: string, width: number, height: number) => void
   onSetNodeCollapsed?: (nodeId: string, collapsed: boolean) => void
@@ -112,12 +178,17 @@ type CanvasCallbacks = {
   runSubmittingInputNodeIDs?: string[]
   candidateErrors?: Record<string, string>
   candidateLoading?: Record<string, boolean>
+  mediaGenAPI?: MediaGenAPI
   onUpdateTopicParams?: CanvasNodeData['onUpdateTopicParams']
   onUpdateNodeParams?: CanvasNodeData['onUpdateNodeParams']
   onStartRun?: CanvasNodeData['onStartRun']
   onGetScriptVersion?: CanvasNodeData['onGetScriptVersion']
+  onGetNodeAssetVersion?: CanvasNodeData['onGetNodeAssetVersion']
   onRegisterPromptFlush?: CanvasNodeData['onRegisterPromptFlush']
   onRegisterTopicFlush?: CanvasNodeData['onRegisterTopicFlush']
+  onRegisterNodeDraftFlush?: CanvasNodeData['onRegisterNodeDraftFlush']
+  onFlushUpstreamPrompts?: CanvasNodeData['onFlushUpstreamPrompts']
+  onSyncGraphReceipt?: CanvasNodeData['onSyncGraphReceipt']
   onNodeHandlesMeasured?: CanvasNodeData['onNodeHandlesMeasured']
   onSetNodeLayout?: CanvasNodeData['onSetNodeLayout']
   onSetNodeCollapsed?: CanvasNodeData['onSetNodeCollapsed']
@@ -200,7 +271,7 @@ type CanvasEdgeActions = {
   projectId: string
   mutationsDisabled: boolean
   scriptVersionSavingEdgeIDs: ReadonlySet<string>
-  onReconnectTarget: (projectId: string, edge: ProjectEdge, targetNodeId: string) => void
+  onReconnectTarget: (projectId: string, edge: ProjectEdge, targetNodeId: string, targetHandleId?: string | null) => void
   onReconnectHoverTarget: (targetNodeId: string | null, valid: boolean) => void
   onOpenRelation: (edgeId: string, anchor: Element) => void
 }
@@ -221,9 +292,11 @@ export function buildFlowEdges(
       const source = byId.get(edge.sourceNodeId)
       const target = byId.get(edge.targetNodeId)
       if (!source || !target || source.data.runningLocked || target.data.runningLocked) continue
-      const edges = incoming.get(edge.targetNodeId) ?? []
+      const targetHandle = targetHandleIdForEdge(target.data.node, edge.edgeRole) ?? ''
+      const slotGroupKey = `${edge.targetNodeId}:${targetHandle}`
+      const edges = incoming.get(slotGroupKey) ?? []
       edges.push(edge)
-      incoming.set(edge.targetNodeId, edges)
+      incoming.set(slotGroupKey, edges)
     }
     for (const edges of incoming.values()) {
       edges.sort((left, right) => left.id.localeCompare(right.id))
@@ -240,7 +313,7 @@ export function buildFlowEdges(
     if (!parentFlowNode || !childFlowNode) return []
     const child = childFlowNode.data.node
     const sourceHandle = edgeSourceHandle(edge, parentFlowNode.data.node, child)
-    const targetHandle = inputHandleId(child)
+    const targetHandle = targetHandleIdForEdge(child, edge.edgeRole)
     if (!sourceHandle || !targetHandle) return []
     if (measuredHandleLayouts && (
       measuredHandleLayouts[parentFlowNode.id] !== nodeHandleLayoutKey(parentFlowNode.type, parentFlowNode.data)
@@ -282,6 +355,8 @@ export function buildFlowEdges(
       data: {
         sourceNodeId: parentFlowNode.id,
         targetNodeId: childFlowNode.id,
+        targetHandleId: targetHandle,
+        allowSameNodeSlotReconnect: reconnectable && child.type === 'video_gen',
         obstacles,
         projectId: actions?.projectId ?? '',
         edge: { ...edge },
@@ -320,10 +395,29 @@ export function buildFlowModel(
   const scriptsByAgent = new Map<string, Node[]>()
   const defaultScriptEdgeCountByAgent = new Map<string, number>()
   const runInputsByAgent = new Map<string, RunInputOption[]>()
+  const incomingSlotEdgesByNode = new Map<string, IncomingSlotEdgeSummary[]>()
   for (const edge of projectEdges) {
     incomingCount.set(edge.targetNodeId, (incomingCount.get(edge.targetNodeId) ?? 0) + 1)
     const sourceNode = projectNodeById.get(edge.sourceNodeId)
     const targetNode = projectNodeById.get(edge.targetNodeId)
+    if (edge.kind === 'connection' && sourceNode && targetNode) {
+      const sourceOutputCount = sourceNode.type === 'script'
+        ? (sourceNode.scriptVersions?.length ?? 0)
+        : isMultimodalNodeType(sourceNode.type)
+          ? (sourceNode.assetVersions?.length ?? 0)
+          : 0
+      const list = incomingSlotEdgesByNode.get(targetNode.id) ?? []
+      list.push({
+        edgeId: edge.id,
+        sourceNodeId: sourceNode.id,
+        sourceTitle: sourceNode.title,
+        sourceType: sourceNode.type,
+        edgeRole: (edge.edgeRole || EdgeRole.EdgeRoleDefault) as EdgeRole,
+        sourceVersion: edge.sourceVersion ?? 0,
+        sourceOutputCount,
+      })
+      incomingSlotEdgesByNode.set(targetNode.id, list)
+    }
     if (edge.kind === 'connection' && isDefaultEdgeSlot(edge) && targetNode?.type === 'agent' && sourceNode) {
       let role: RunInputOption['role'] = 'unsupported'
       if (sourceNode.type === 'prompt') role = 'task'
@@ -427,6 +521,8 @@ export function buildFlowModel(
         outputScripts: node.type === 'agent' ? scriptsByAgent.get(node.id) ?? [] : undefined,
         outputAmbiguous: node.type === 'agent' && (scriptsByAgent.get(node.id)?.length ?? 0) > 0 && !outputForAgent(node.id),
         runInputs: node.type === 'agent' ? runInputsByAgent.get(node.id) ?? [] : undefined,
+        incomingSlotEdges: incomingSlotEdgesByNode.get(node.id) ?? [],
+        mediaGenAPI: callbacks.mediaGenAPI,
         mutationsDisabled,
         paramsEditingDisabled: callbacks.paramsEditingDisabled ?? mutationsDisabled,
         projectId,
@@ -441,8 +537,12 @@ export function buildFlowModel(
         onUpdateNodeParams: callbacks.onUpdateNodeParams,
         onStartRun: callbacks.onStartRun,
         onGetScriptVersion: callbacks.onGetScriptVersion,
+        onGetNodeAssetVersion: callbacks.onGetNodeAssetVersion,
         onRegisterPromptFlush: callbacks.onRegisterPromptFlush,
         onRegisterTopicFlush: callbacks.onRegisterTopicFlush,
+        onRegisterNodeDraftFlush: callbacks.onRegisterNodeDraftFlush,
+        onFlushUpstreamPrompts: callbacks.onFlushUpstreamPrompts,
+        onSyncGraphReceipt: callbacks.onSyncGraphReceipt,
         onNodeHandlesMeasured: callbacks.onNodeHandlesMeasured,
         onSetNodeLayout: callbacks.onSetNodeLayout,
         onSetNodeCollapsed: callbacks.onSetNodeCollapsed,

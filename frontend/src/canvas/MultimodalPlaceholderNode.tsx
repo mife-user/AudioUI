@@ -67,7 +67,7 @@ export const MultimodalPlaceholderNode = memo(function MultimodalPlaceholderNode
         </header>
         <div id={`node-content-${node.id}`} className="canvas-node-content nowheel" hidden={Boolean(node.collapsed)}>
           <p className="canvas-node-hint">已保存版本：{assetVersions.length}</p>
-          <p className="canvas-node-hint">多模态节点交互将在 V1-4 开放</p>
+          <p className="canvas-node-hint">多模态节点交互将在后续阶段开放</p>
         </div>
         <Handle
           id={outputId}

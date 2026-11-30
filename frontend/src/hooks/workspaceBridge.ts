@@ -1,8 +1,10 @@
 import { getRunSnapshot, interruptRun, respondRunPermission, respondRunQuestion, startRun, subscribeRunEvents } from '../api/runs'
 import type { PermissionDecision, RunEvent, RunStartOptions, RunStartResult } from '../api/runs'
+import { listMediaTasks, subscribeMediaTaskEvents, type MediaTaskEvent } from '../api/mediagen'
 import { getWorkspaceSnapshot, newProject, openProject, subscribeWorkspaceEvents } from '../api/workspace'
 import type { WorkspaceChangedEvent } from '../api/workspace'
 import type { GraphMutationReceipt } from '../../bindings/audio-ui/internal/domain/entity'
+import { isMediaTaskTerminalStatus, useMediaTaskStore } from '../stores/mediaTaskStore'
 import { useRunStore } from '../stores/runStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 
@@ -19,6 +21,8 @@ export type WorkspaceBridgeAPI = {
   respondRunQuestion: typeof respondRunQuestion
   subscribeWorkspaceEvents: typeof subscribeWorkspaceEvents
   subscribeRunEvents: typeof subscribeRunEvents
+  listMediaTasks?: typeof listMediaTasks
+  subscribeMediaTaskEvents?: typeof subscribeMediaTaskEvents
 }
 
 const defaultAPI: WorkspaceBridgeAPI = {
@@ -32,6 +36,8 @@ const defaultAPI: WorkspaceBridgeAPI = {
   respondRunQuestion,
   subscribeWorkspaceEvents,
   subscribeRunEvents,
+  listMediaTasks,
+  subscribeMediaTaskEvents,
 }
 
 function messageOf(error: unknown): string {
@@ -53,6 +59,7 @@ export class WorkspaceBridge {
   private workspaceReloadRequested = false
   private workspaceEvents: WorkspaceChangedEvent[] = []
   private runEvents: RunEvent[] = []
+  private mediaTaskEvents: MediaTaskEvent[] = []
   private unsubscribe: (() => void)[] = []
   private runLoads = new Map<string, Promise<void>>()
 
@@ -69,8 +76,10 @@ export class WorkspaceBridge {
     this.workspaceReloadRequested = false
     this.workspaceEvents = []
     this.runEvents = []
+    this.mediaTaskEvents = []
     useWorkspaceStore.getState().reset()
     useRunStore.getState().clear()
+    useMediaTaskStore.getState().clear()
     useWorkspaceStore.getState().setLoading()
     this.bindEvents(generation)
     void this.refreshWorkspace(generation)
@@ -88,9 +97,11 @@ export class WorkspaceBridge {
     this.workspaceReloadRequested = false
     this.workspaceEvents = []
     this.runEvents = []
+    this.mediaTaskEvents = []
     this.runLoads.clear()
     useWorkspaceStore.getState().reset()
     useRunStore.getState().clear()
+    useMediaTaskStore.getState().clear()
   }
 
   async retryWorkspace(): Promise<void> {
@@ -196,16 +207,18 @@ export class WorkspaceBridge {
     this.workspaceReloadRequested = false
     this.workspaceEvents = []
     this.runEvents = []
+    this.mediaTaskEvents = []
     this.runLoads.clear()
     useWorkspaceStore.getState().reset()
     useWorkspaceStore.getState().setLoading()
     useRunStore.getState().clear()
+    useMediaTaskStore.getState().clear()
     this.bindEvents(generation)
     return generation
   }
 
   private bindEvents(generation: number): void {
-    this.unsubscribe = [
+    const subs = [
       this.api.subscribeWorkspaceEvents((event) => {
         if (!this.isCurrent(generation)) return
         this.handleWorkspaceEvent(event, generation)
@@ -215,6 +228,13 @@ export class WorkspaceBridge {
         this.handleRunEvent(event, generation)
       }),
     ]
+    if (this.api.subscribeMediaTaskEvents) {
+      subs.push(this.api.subscribeMediaTaskEvents((event) => {
+        if (!this.isCurrent(generation)) return
+        this.handleMediaTaskEvent(event, generation)
+      }))
+    }
+    this.unsubscribe = subs
   }
 
   private unsubscribeAll(): void {
@@ -258,6 +278,29 @@ export class WorkspaceBridge {
     if (event.type === 'status' || event.type === 'pending') {
       void this.refreshWorkspace(generation)
     }
+  }
+
+  private handleMediaTaskEvent(event: MediaTaskEvent, generation: number): void {
+    if (!this.workspaceLoaded) {
+      this.mediaTaskEvents = [...this.mediaTaskEvents, event].slice(-MAX_BUFFERED_EVENTS)
+      return
+    }
+    const currentProjectId = useWorkspaceStore.getState().snapshot?.project?.id ?? null
+    if (!currentProjectId || event.projectId !== currentProjectId) return
+    useMediaTaskStore.getState().applyTaskEvent(event)
+    if (isMediaTaskTerminalStatus(event.status)) {
+      void this.refreshWorkspace(generation)
+    }
+  }
+
+  private loadProjectMediaTasks(projectId: string, generation: number): void {
+    const loader = this.api.listMediaTasks
+    if (!loader || !projectId) return
+    void loader(projectId).then((tasks) => {
+      if (!this.isCurrent(generation)) return
+      if ((useWorkspaceStore.getState().snapshot?.project?.id ?? null) !== projectId) return
+      useMediaTaskStore.getState().setProjectTasks(projectId, tasks ?? [])
+    }).catch(() => undefined)
   }
 
   private refreshWorkspace(generation: number): Promise<void> {
@@ -317,6 +360,15 @@ export class WorkspaceBridge {
         if (queuedRunEvents.some((event) => event.type === 'status' || event.type === 'pending')) {
           this.workspaceReloadRequested = true
         }
+        const queuedMediaEvents = this.mediaTaskEvents
+        this.mediaTaskEvents = []
+        for (const event of queuedMediaEvents) {
+          if (event.projectId === projectId) useMediaTaskStore.getState().applyTaskEvent(event)
+        }
+        if (queuedMediaEvents.some((event) => isMediaTaskTerminalStatus(event.status))) {
+          this.workspaceReloadRequested = true
+        }
+        if (projectId) this.loadProjectMediaTasks(projectId, generation)
         this.loadRequestedRuns(generation)
         attempts += 1
       } while (this.workspaceReloadRequested && attempts < 3)

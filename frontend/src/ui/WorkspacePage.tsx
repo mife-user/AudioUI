@@ -4,6 +4,7 @@ import type { WorkspaceStatus } from '../api/workspace'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { useRunRequestContext } from '../hooks/runRequests'
 import { graphAPI, type GraphAPI } from '../canvas/graphApi'
+import type { MediaGenAPI } from '../api/mediagen'
 import { WorkspaceCanvas } from '../canvas/WorkspaceCanvas'
 
 type Props = {
@@ -15,9 +16,10 @@ type Props = {
   onRegisterDraftFlush?: (flush: (projectId: string) => Promise<boolean>) => () => void
   onStartRun?: (nodeId: string, projectId: string, options?: RunStartOptions) => Promise<RunStartResult>
   api?: GraphAPI
+  mediaGen?: MediaGenAPI
 }
 
-export function WorkspacePage({ status, snapshot, error, onRetry, onGraphMutation, onRegisterDraftFlush, onStartRun, api = graphAPI }: Props) {
+export function WorkspacePage({ status, snapshot, error, onRetry, onGraphMutation, onRegisterDraftFlush, onStartRun, api = graphAPI, mediaGen }: Props) {
   const projectId = snapshot?.project?.id ?? ''
   const runRequestContext = useRunRequestContext()
   const currentProjectId = useRef(projectId)
@@ -99,6 +101,7 @@ export function WorkspacePage({ status, snapshot, error, onRetry, onGraphMutatio
         onRegisterNodeLocator={runRequestContext?.registerNodeLocator}
         onStartRun={onStartRun}
         api={api}
+        mediaGen={mediaGen}
         workspaceSyncError={status === 'error' ? { message: error || '未知错误', retry: onRetry } : undefined}
       />
     </main>

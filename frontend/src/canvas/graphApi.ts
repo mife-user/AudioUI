@@ -1,6 +1,6 @@
 import { WorkflowService } from '../../bindings/audio-ui/internal/handler'
 import type { AddNodeRequest, ConnectRequest, ReconnectTargetRequest } from '../../bindings/audio-ui/internal/handler'
-import type { GraphMutationReceipt, NodeParams, ScriptVersionDetail, TopicCandidate } from '../../bindings/audio-ui/internal/domain/entity'
+import type { AssetVersionDetail, GraphMutationReceipt, NodeParams, ScriptVersionDetail, TopicCandidate } from '../../bindings/audio-ui/internal/domain/entity'
 
 export type GraphAPI = {
   addNode: (request: AddNodeRequest) => Promise<GraphMutationReceipt>
@@ -17,6 +17,7 @@ export type GraphAPI = {
   updateNodeParams: (id: string, title: string, params: NodeParams, projectId: string) => Promise<GraphMutationReceipt>
   getTopicCandidates: (nodeId: string, projectId: string) => Promise<TopicCandidate[]>
   getScriptVersion: (nodeId: string, version: number, projectId: string) => Promise<ScriptVersionDetail>
+  getNodeAssetVersion?: (nodeId: string, version: number, projectId: string) => Promise<AssetVersionDetail>
 }
 
 export const graphAPI: GraphAPI = {
@@ -34,6 +35,7 @@ export const graphAPI: GraphAPI = {
   updateNodeParams: (id, title, params, projectId) => WorkflowService.UpdateNodeParams(id, title, params, projectId),
   getTopicCandidates: async (nodeId, projectId) => (await WorkflowService.GetTopicCandidates(nodeId, projectId)) ?? [],
   getScriptVersion: (nodeId, version, projectId) => WorkflowService.GetScriptVersion(nodeId, version, projectId),
+  getNodeAssetVersion: (nodeId, version, projectId) => WorkflowService.GetNodeAssetVersion(nodeId, version, projectId),
 }
 
 export type TopicCandidateFixture = {

@@ -85,6 +85,19 @@ export function CanvasEdgeRelationPopover({
                 {relationSource.scriptVersions?.map((version) => <option key={version.n} value={version.n}>v{version.n}</option>)}
               </select>
             </label>
+          ) : isMultimodalNodeType(relationSource.type) ? (
+            <label>
+              固定版本
+              <select
+                aria-label={`为 ${relationSource.title} → ${relationTarget.title} 固定输入版本`}
+                value={relationEdge.sourceVersion ?? 0}
+                disabled={relationDisabled || relationVersionSaving}
+                onChange={(event) => void onUpdateEdgeScriptVersion(relationEdge, Number(event.currentTarget.value))}
+              >
+                <option value={0}>未绑定</option>
+                {relationSource.assetVersions?.map((version) => <option key={version.n} value={version.n}>v{version.n}</option>)}
+              </select>
+            </label>
           ) : null}
           <div className="canvas-edge-relation-actions">
             {relationLocked ? <span>运行锁定中</span> : null}

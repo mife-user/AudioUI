@@ -2883,3 +2883,448 @@
     max-width: 130px;
   }
 }
+
+/* ==========================================================================
+   V1-4 多模态节点（ImageNode / VideoGenNode）与视频生成确认弹层
+   仅引用 tokens.css 变量，严禁字面颜色值
+   ========================================================================== */
+
+.image-node,
+.video-gen-node {
+  min-width: 300px;
+}
+
+.image-kind {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.video-gen-kind {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.image-node-content,
+.video-gen-node-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.multimodal-version-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.multimodal-version-pill {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-family: var(--mono);
+  cursor: pointer;
+}
+
+.multimodal-version-pill.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.image-node-preview-wrap {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  max-height: 200px;
+}
+
+.image-node-preview {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+}
+
+.multimodal-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.multimodal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.multimodal-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.multimodal-field-grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.multimodal-inline-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.multimodal-input,
+.multimodal-select,
+.multimodal-textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-family: var(--font);
+  padding: 5px 8px;
+}
+
+.multimodal-input-narrow,
+.multimodal-select-narrow {
+  width: 96px;
+  flex: 0 0 auto;
+}
+
+.multimodal-textarea {
+  resize: vertical;
+  min-height: 52px;
+  line-height: 1.45;
+}
+
+.multimodal-input:focus,
+.multimodal-select:focus,
+.multimodal-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.multimodal-mini-btn,
+.multimodal-action-btn {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.multimodal-action-btn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.multimodal-mini-btn:disabled,
+.multimodal-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.multimodal-inline-error {
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* VideoGen 5 个语义化左侧槽位 Handle（折叠态与展开态保持固定相对位置与可用挂载） */
+.video-gen-node .video-gen-slot-handle {
+  left: -7px;
+  transform: translateY(-50%);
+}
+
+.video-gen-node .video-gen-handle-default {
+  top: 24%;
+}
+
+.video-gen-node .video-gen-handle-prompt {
+  top: 39%;
+}
+
+.video-gen-node .video-gen-handle-first_frame {
+  top: 54%;
+}
+
+.video-gen-node .video-gen-handle-last_frame {
+  top: 69%;
+}
+
+.video-gen-node .video-gen-handle-reference_image {
+  top: 84%;
+}
+
+.video-gen-node.is-collapsed .video-gen-handle-default {
+  top: 10px;
+}
+
+.video-gen-node.is-collapsed .video-gen-handle-prompt {
+  top: 20px;
+}
+
+.video-gen-node.is-collapsed .video-gen-handle-first_frame {
+  top: 30px;
+}
+
+.video-gen-node.is-collapsed .video-gen-handle-last_frame {
+  top: 40px;
+}
+
+.video-gen-node.is-collapsed .video-gen-handle-reference_image {
+  top: 48px;
+}
+
+.video-gen-slot-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.video-gen-slot-pill {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.video-gen-slot-pill.is-connected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.video-gen-advanced {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.video-gen-advanced > summary {
+  cursor: pointer;
+  user-select: none;
+  margin-bottom: 6px;
+}
+
+.multimodal-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-dim);
+  padding-bottom: 4px;
+}
+
+.video-gen-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.video-gen-cancel-btn {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.video-gen-task-status {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  padding: 5px 8px;
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--text-dim);
+}
+
+.video-gen-task-status.is-running,
+.video-gen-task-status.is-submitted,
+.video-gen-task-status.is-downloading,
+.video-gen-task-status.is-queued {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.video-gen-task-status.is-failed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.video-gen-task-status.is-cancelled {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.video-gen-task-status.is-succeeded {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.video-gen-result-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.video-gen-player {
+  width: 100%;
+  max-height: 220px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.video-gen-chain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.video-gen-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.video-gen-confirm-dialog {
+  width: min(520px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-dialog);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text);
+}
+
+.video-gen-confirm-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.video-gen-confirm-head strong {
+  font-size: 15px;
+}
+
+.video-gen-confirm-head span {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.video-gen-confirm-notice {
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.video-gen-confirm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  font-family: var(--mono);
+  color: var(--text-dim);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.video-gen-confirm-prompt {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  max-height: 140px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.video-gen-confirm-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.video-gen-confirm-slots span {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  background: var(--panel-2);
+}
+
+.video-gen-confirm-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.video-gen-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}

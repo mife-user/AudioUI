@@ -1,7 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Edge, Node, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
-import { EdgeRole, OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
-import { buildFlowEdges, buildFlowModel, deriveHighlightedPath, inputHandleId, nodeHandleLayoutKey, outputHandleId } from './flowModel'
+import { EdgeRole, NodeType, OutputKind, PendingStatus, RunStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import {
+  buildFlowEdges,
+  buildFlowModel,
+  deriveHighlightedPath,
+  inputHandleId,
+  nodeHandleLayoutKey,
+  outputHandleId,
+  parseTargetHandleRole,
+  targetHandleIdForEdge,
+  videoGenSlotHandleId,
+} from './flowModel'
 
 function makeNode(id: string, type: string, parent = '', overrides: Partial<Node> = {}): Node {
   return {
@@ -466,5 +476,48 @@ describe('flowModel', () => {
     expect(data?.outputScripts?.[0]?.id).toBe(script.id)
     expect(data?.outputScript).toBeUndefined()
     expect(data?.outputAmbiguous).toBe(true)
+  })
+
+  it('maps named video_gen slot handles and groups reconnect slots by target handle', () => {
+    const prompt = makeNode('n_prompt', 'prompt', '', { params: { instruction: '城市夜景' } })
+    const imageA = makeNode('n_img_a', 'image')
+    const imageB = makeNode('n_img_b', 'image')
+    const imageC = makeNode('n_img_c', 'image')
+    const videoGen = makeNode('n_video_gen', 'video_gen')
+    const view = snapshot([prompt, imageA, imageB, imageC, videoGen], videoGen.id)
+    view.edges = [
+      { id: 'e_prompt', sourceNodeId: prompt.id, sourcePort: 'default', targetNodeId: videoGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRolePrompt, sourceVersion: 0 },
+      { id: 'e_ff', sourceNodeId: imageA.id, sourcePort: 'default', targetNodeId: videoGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleFirstFrame, sourceVersion: 2 },
+      { id: 'e_ref', sourceNodeId: imageB.id, sourcePort: 'default', targetNodeId: videoGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleReferenceImage, sourceVersion: 1 },
+      { id: 'e_ref2', sourceNodeId: imageC.id, sourcePort: 'default', targetNodeId: videoGen.id, kind: 'connection', edgeRole: EdgeRole.EdgeRoleReferenceImage, sourceVersion: 1 },
+    ]
+
+    expect(videoGenSlotHandleId(EdgeRole.EdgeRoleFirstFrame)).toBe('video_gen-slot-first_frame')
+    expect(videoGenSlotHandleId(EdgeRole.EdgeRoleDefault)).toBe('video_gen-input')
+    expect(parseTargetHandleRole(NodeType.NodeTypeVideoGen, 'video_gen-slot-first_frame')).toBe(EdgeRole.EdgeRoleFirstFrame)
+    expect(parseTargetHandleRole(NodeType.NodeTypeVideoGen, 'video_gen-input')).toBe(EdgeRole.EdgeRoleDefault)
+    expect(targetHandleIdForEdge(videoGen, view.edges[1]!.edgeRole)).toBe('video_gen-slot-first_frame')
+
+    const built = buildFlowModel(view, vi.fn())
+    const videoData = built.nodes.find((node) => node.id === videoGen.id)?.data
+    expect(videoData?.incomingSlotEdges?.map((item) => item.edgeId)).toEqual(['e_prompt', 'e_ff', 'e_ref', 'e_ref2'])
+
+    const routedEdges = buildFlowEdges(built.nodes, view.edges ?? [], undefined, {
+      projectId: 'p_prompt',
+      mutationsDisabled: false,
+      scriptVersionSavingEdgeIDs: new Set<string>(),
+      onReconnectTarget: vi.fn(),
+      onReconnectHoverTarget: vi.fn(),
+      onOpenRelation: vi.fn(),
+    })
+    const ffFlowEdge = routedEdges.find((edge) => edge.id === 'e_ff')
+    const refFlowEdge = routedEdges.find((edge) => edge.id === 'e_ref')
+    const ref2FlowEdge = routedEdges.find((edge) => edge.id === 'e_ref2')
+    expect(ffFlowEdge?.targetHandle).toBe('video_gen-slot-first_frame')
+    expect(ffFlowEdge?.data?.targetHandleId).toBe('video_gen-slot-first_frame')
+    expect(ffFlowEdge?.data?.allowSameNodeSlotReconnect).toBe(true)
+    expect(ffFlowEdge?.data?.reconnectSlot).toBe(0)
+    expect(refFlowEdge?.data?.reconnectSlot).toBe(-0.5)
+    expect(ref2FlowEdge?.data?.reconnectSlot).toBe(0.5)
   })
 })

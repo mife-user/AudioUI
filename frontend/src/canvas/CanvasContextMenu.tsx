@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 
-export type CanvasCreateType = 'topic' | 'prompt' | 'agent' | 'script'
+export type CanvasCreateType = 'topic' | 'prompt' | 'agent' | 'script' | 'image' | 'video_gen'
 type Point = { x: number; y: number }
 type SubmenuSide = 'left' | 'right'
 
@@ -17,6 +17,8 @@ const options: { type: CanvasCreateType; label: string; description: string }[] 
   { type: 'prompt', label: '提示词', description: '未连接草稿' },
   { type: 'agent', label: 'Agent', description: '未连接草稿' },
   { type: 'script', label: '脚本', description: '未连接草稿' },
+  { type: 'image', label: '图像', description: '本地导入 / 抽帧' },
+  { type: 'video_gen', label: '视频生成', description: 'Seedance 异步生成' },
 ]
 
 const viewportPadding = 8

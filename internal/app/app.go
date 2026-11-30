@@ -108,7 +108,8 @@ func Run(cfg Config) int {
 		Name:        appName,
 		Description: "本地运行的节点化内容生产工作台",
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(cfg.Assets),
+			Handler:    application.AssetFileServerFS(cfg.Assets),
+			Middleware: handler.NewNodeMediaMiddleware(mediaGenRef.Load),
 		},
 		Windows: application.WindowsOptions{
 			WebviewUserDataPath: layout.WebView2Dir,

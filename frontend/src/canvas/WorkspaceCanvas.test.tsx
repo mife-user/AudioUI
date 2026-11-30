@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Connection, Edge, NodeChange, NodeMouseHandler } from '@xyflow/react'
 import type { Node, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
-import { EdgeRole, OutputKind } from '../../bindings/audio-ui/internal/domain/valueobject'
+import { EdgeRole, NodeType, OutputKind } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { GraphAPI } from './graphApi'
 import { nodeHandleLayoutKey, type CanvasFlowNode } from './flowModel'
 import { WorkspaceCanvas } from './WorkspaceCanvas'
@@ -103,6 +103,20 @@ vi.mock('@xyflow/react', async () => {
           target: 'n_candidate_a', targetHandle: 'candidate-input',
         }),
       }, 'simulate-invalid-self-connect'),
+      React.createElement('button', {
+        type: 'button',
+        onClick: () => props.onConnect({
+          source: 'n_image', sourceHandle: 'image-output',
+          target: 'n_video_gen', targetHandle: 'video_gen-slot-first_frame',
+        }),
+      }, 'simulate-connect-first-frame'),
+      React.createElement('button', {
+        type: 'button',
+        onClick: () => props.onConnect({
+          source: 'n_image', sourceHandle: 'image-output',
+          target: 'n_video_gen', targetHandle: 'video_gen-input',
+        }),
+      }, 'simulate-connect-video-default'),
       React.createElement('button', { type: 'button', onClick: () => invokeAdd('n_candidate_a', 'prompt') }, 'simulate-add-prompt'),
       React.createElement('button', { type: 'button', onClick: () => invokeAdd('n_prompt', 'agent') }, 'simulate-add-agent'),
       React.createElement('button', { type: 'button', onClick: () => invokeAdd('n_agent', 'script') }, 'simulate-add-script'),
@@ -213,16 +227,25 @@ function makeAPI(): GraphAPI {
   return {
     addNode: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_created' }),
     connect: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
+    connectSlot: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_video_gen' }),
     disconnect: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     reconnectTarget: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     moveNode: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     setNodeLayout: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     setNodeCollapsed: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     setEdgeScriptVersion: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
+    setEdgeSourceVersion: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_video_gen' }),
     selectNode: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     updateNodeParams: vi.fn().mockResolvedValue({ projectId: 'p_test', projectRevision: 3, nodeId: 'n_prompt' }),
     getTopicCandidates: vi.fn().mockResolvedValue([]),
     getScriptVersion: vi.fn().mockResolvedValue({ nodeId: 'n_script', version: { n: 1, artifactId: 'sha256:script', runId: 'r_script' }, payload: '{"title":"脚本","scenes":[{"narration":"正文","duration":1}]}' }),
+    getNodeAssetVersion: vi.fn().mockResolvedValue({
+      nodeId: 'n_image',
+      nodeType: NodeType.NodeTypeImage,
+      version: { n: 1, artifactId: 'sha256:img', runId: 'r_img' },
+      kind: OutputKind.OutputKindImageAsset,
+      payload: '{"mediaArtifactId":"sha256:raw","width":1280,"height":720,"format":"png","mimeType":"image/png","sizeBytes":128,"sourceMode":"local_import"}',
+    }),
   }
 }
 
@@ -657,5 +680,36 @@ describe('WorkspaceCanvas', () => {
     fireEvent.click(screen.getByRole('button', { name: 'simulate-select' }))
     await waitFor(() => expect(onSelectNode).toHaveBeenCalledWith('n_prompt'))
     expect(await screen.findByRole('alert')).toHaveTextContent('保存节点选择失败：select failed')
+  })
+
+  it('routes named video_gen slot connections via connectSlot and creates image/video_gen from context menu', async () => {
+    const api = makeAPI()
+    const base = makeSnapshot()
+    const image = makeNode('n_image', 'image', '', { title: '分镜图' })
+    const videoGen = makeNode('n_video_gen', 'video_gen', '', { title: '镜头视频' })
+    const snapshot: WorkspaceSnapshot = {
+      ...base,
+      nodes: [...(base.nodes ?? []), image, videoGen],
+    }
+
+    render(<WorkspaceCanvas snapshot={snapshot} onSelectNode={vi.fn().mockResolvedValue(undefined)} api={api} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'simulate-connect-first-frame' }))
+    await waitFor(() => expect(api.connectSlot).toHaveBeenCalledWith({
+      projectId: 'p_test',
+      sourceNodeId: 'n_image',
+      sourcePort: 'default',
+      targetNodeId: 'n_video_gen',
+      edgeRole: EdgeRole.EdgeRoleFirstFrame,
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'simulate-connect-video-default' }))
+    await waitFor(() => expect(api.connect).toHaveBeenCalledWith('n_image', 'n_video_gen', 'p_test'))
+
+    await createFromCanvasMenu('图像', 360, 260)
+    await waitFor(() => expect(api.addNode).toHaveBeenCalledWith(expect.objectContaining({ type: 'image', projectId: 'p_test' })))
+
+    await createFromCanvasMenu('视频生成', 420, 300)
+    await waitFor(() => expect(api.addNode).toHaveBeenCalledWith(expect.objectContaining({ type: 'video_gen', projectId: 'p_test' })))
   })
 })

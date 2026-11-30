@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AudioUI · RM-020 V1-4 多模态槽位、图像/视频节点与 DPAPI 凭据原型</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0e11;
+      --bg-elev: #0c1216;
+      --panel: #101a1f;
+      --panel-2: #0b1216;
+      --border: #1e2a30;
+      --border-strong: #2a3f48;
+      --text: #dfe7ea;
+      --text-dim: #9fb2b9;
+      --muted: #6f828a;
+      --accent: #5ad1e6;
+      --accent-soft: rgba(90, 209, 230, .09);
+      --ok: #6fd3a4;
+      --ok-soft: rgba(111, 211, 164, .10);
+      --warn: #d8b27a;
+      --warn-soft: rgba(216, 178, 122, .10);
+      --danger: #d98a8a;
+      --danger-soft: rgba(217, 138, 138, .10);
+      --edge: #3d6b78;
+      --radius: 9px;
+      --radius-sm: 5px;
+      --font: "Inter", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      --mono: "JetBrains Mono", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.5 var(--font);
+    }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    header.top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 52px;
+      padding: 10px 20px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      font-weight: 700;
+      letter-spacing: .12em;
+      color: var(--accent);
+    }
+    .banner {
+      margin-left: auto;
+      padding: 4px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      font-size: 11px;
+    }
+    main {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 20px 20px 40px;
+    }
+    .intro h1 { margin: 4px 0 6px; font-size: 20px; }
+    .intro p { margin: 0; color: var(--text-dim); }
+    .eyebrow {
+      font: 600 10px/1.3 var(--mono);
+      letter-spacing: .12em;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+    nav.tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 18px 0 14px;
+    }
+    nav.tabs button {
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--text-dim);
+    }
+    nav.tabs button[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    section.panel {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 18px;
+    }
+    section.panel[hidden] { display: none; }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(280px, .9fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel-2);
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .kind {
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font: 600 10px/1.3 var(--mono);
+    }
+    .status-chip {
+      margin-left: auto;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .status-chip.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+    .status-chip.warn { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+    .status-chip.danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+    .slot-list {
+      display: grid;
+      gap: 8px;
+    }
+    .slot-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+    }
+    .slot-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      border: 2px solid var(--accent);
+      background: var(--bg);
+      flex: 0 0 auto;
+    }
+    .slot-dot.connected { background: var(--accent); }
+    .slot-meta {
+      margin-left: auto;
+      font: 400 11px/1.3 var(--mono);
+      color: var(--text-dim);
+    }
+    .field {
+      display: grid;
+      gap: 4px;
+    }
+    .field label {
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      padding: 6px 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+    }
+    .field textarea { min-height: 68px; resize: vertical; }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 6px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+    }
+    .btn.primary {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .btn.warn {
+      border-color: var(--warn);
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+    .btn.danger {
+      border-color: var(--danger);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .preview-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      padding: 10px;
+      display: grid;
+      gap: 8px;
+    }
+    .preview-canvas {
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(135deg, #0d1d24, #142b33 55%, #0c161b);
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 12px;
+      color: var(--text);
+    }
+    .mono { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+    .hint { margin: 0; font-size: 12px; color: var(--text-dim); }
+    .alert {
+      padding: 8px 10px;
+      border: 1px solid var(--danger);
+      border-radius: var(--radius-sm);
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 12px;
+    }
+    .notice {
+      padding: 8px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--text-dim);
+      font-size: 12px;
+    }
+    dialog.confirm-modal {
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--bg-elev);
+      color: var(--text);
+      padding: 16px;
+      max-width: 500px;
+      width: calc(100vw - 32px);
+    }
+    dialog.confirm-modal::backdrop { background: rgba(0, 0, 0, .62); }
+    .version-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .version-pill[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <span class="brand">AUDIOUI</span>
+    <span>RM-020 · V1-4 多模态前端交互原型</span>
+    <span class="banner">设计原型 · 本地模拟数据 · 不连接工程、Agent 或网络</span>
+  </header>
+  <main>
+    <div class="intro">
+      <div class="eyebrow">RM-020 / V1-4 MULTIMODAL WORKBENCH UI</div>
+      <h1>具名槽位连线、Image/VideoGen 节点与 DPAPI 凭据管理</h1>
+      <p>用于讨论和评审 V1-4 画布与节点卡片交互规范。此文件仅运行本地内存模拟状态，不访问文件系统或外部 API。</p>
+    </div>
+
+    <nav class="tabs" aria-label="V1-4 原型场景">
+      <button type="button" data-tab="slots" aria-pressed="true">1. 具名槽位与逐边版本</button>
+      <button type="button" data-tab="image" aria-pressed="false">2. Image 节点（导入与抽帧）</button>
+      <button type="button" data-tab="videogen" aria-pressed="false">3. VideoGen 节点与尾帧接续</button>
+      <button type="button" data-tab="secrets" aria-pressed="false">4. DPAPI 凭据管理</button>
+    </nav>
+
+    <section class="panel" data-panel="slots">
+      <div class="grid">
+        <div class="card">
+          <div class="card-head">
+            <span class="kind">VIDEO_GEN</span>
+            <strong>镜头 01 · 视频生成</strong>
+            <button type="button" class="btn" id="toggle-collapse">折叠（56px）</button>
+            <span class="status-chip ok" id="slot-collapse-state">已展开 · 5 个目标槽位始终可测量</span>
+          </div>
+          <div class="slot-list" id="slot-list">
+            <div class="slot-row"><span class="slot-dot connected"></span><strong>通用输入 default</strong><span class="slot-meta" id="slot-default-meta">已连：分镜提示词</span></div>
+            <div class="slot-row"><span class="slot-dot connected"></span><strong>提示词 prompt</strong><span class="slot-meta">已连：运镜指令</span></div>
+            <div class="slot-row"><span class="slot-dot connected"></span><strong>首帧 first_frame</strong><span class="slot-meta" id="slot-first-meta">首帧图 · v1</span></div>
+            <div class="slot-row"><span class="slot-dot" id="slot-last-dot"></span><strong>尾帧 last_frame</strong><span class="slot-meta" id="slot-last-meta">未连接</span></div>
+            <div class="slot-row"><span class="slot-dot connected"></span><strong>参考图 reference_image</strong><span class="slot-meta">角色三视图 · v2</span></div>
+          </div>
+          <p class="hint">折叠态会隐藏正文表单，但 5 个左侧槽位 Handle 仍保留在标题区左侧并上报几何测量，避免连线断线或悬空。</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="kind">EDGE POPOVER</span>
+            <strong>线身关系浮层（重连与固定版本）</strong>
+          </div>
+          <div class="field">
+            <label for="demo-edge-role">模拟拖动箭头改接目标槽位</label>
+            <select id="demo-edge-role">
+              <option value="first_frame" selected>first_frame（首帧）</option>
+              <option value="last_frame">last_frame（尾帧 · 需同步有首帧）</option>
+              <option value="reference_image">reference_image（参考图）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="demo-edge-version">SetEdgeSourceVersion（多模态上游逐边固定版本）</label>
+            <select id="demo-edge-version">
+              <option value="0">未绑定</option>
+              <option value="1" selected>固定 v1</option>
+              <option value="2">固定 v2（新建版本后仍需显式切换）</option>
+            </select>
+          </div>
+          <div class="notice" id="edge-summary">当前边：首帧图 → 镜头 01（槽位 first_frame · 已固定版本 v1）。</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="image" hidden>
+      <div class="grid">
+        <div class="card">
+          <div class="card-head">
+            <span class="kind">IMAGE</span>
+            <strong>图像节点 · 本地导入与视频抽帧</strong>
+            <span class="status-chip ok" id="img-ver-chip">v2</span>
+          </div>
+          <div class="version-tabs" id="img-versions">
+            <button type="button" class="btn version-pill" data-img-ver="1" aria-pressed="false">预览 v1（本地导入）</button>
+            <button type="button" class="btn version-pill" data-img-ver="2" aria-pressed="true">预览 v2（视频尾帧）</button>
+          </div>
+          <div class="preview-box">
+            <div class="preview-canvas" id="img-preview-box">
+              <div>
+                <strong id="img-preview-title">v2 · 抽帧图像（last_frame）</strong>
+                <div class="mono" id="img-preview-meta">1280 × 720 · PNG · 412 KB · 来源 镜头01 v1 尾帧</div>
+              </div>
+            </div>
+            <p class="hint">切换卡片内版本仅改变本节点预览，不会更改任何下游连线固定的 sourceVersion。</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="kind">OPERATIONS</span>
+            <strong>导入 / 抽帧操作</strong>
+          </div>
+          <div class="field">
+            <label for="import-path">本地图片路径（支持原生文件框选择，禁止 tools/ 与 secrets.*）</label>
+            <div class="row">
+              <input id="import-path" type="text" value="D:\Assets\scene01_keyframe.png">
+              <button type="button" class="btn" id="btn-mock-import">导入图像</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="extract-mode">从上游 video_gen 抽帧（last 或 at_ms）</label>
+            <div class="row">
+              <select id="extract-mode">
+                <option value="last" selected>尾帧 (last)</option>
+                <option value="at_ms">指定毫秒 (at_ms)</option>
+              </select>
+              <input id="extract-ms" type="number" min="0" value="4800" disabled style="max-width: 110px;">
+              <select id="extract-fmt" style="max-width: 90px;">
+                <option value="png">PNG</option>
+                <option value="jpg">JPG</option>
+                <option value="webp">WebP</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn primary" id="btn-mock-extract">提取帧生成新版本</button>
+          <div class="notice" id="img-op-log">就绪：点击按钮模拟产出新版本。</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="videogen" hidden>
+      <div class="grid">
+        <div class="card">
+          <div class="card-head">
+            <span class="kind">VIDEO_GEN</span>
+            <strong>Seedance 异步生成与本地播放器</strong>
+            <span class="status-chip ok" id="vg-status-chip">v1 · 已固化</span>
+          </div>
+          <div class="row">
+            <div class="field" style="flex: 1 1 220px;">
+              <label for="vg-model">Seedance 模型白名单</label>
+              <select id="vg-model">
+                <option value="doubao-seedance-1-5-pro-251215" selected>Seedance 1.5 Pro（4–12s）</option>
+                <option value="doubao-seedance-2-0">Seedance 2.0（4–12s · 4K）</option>
+                <option value="doubao-seedance-2-5-260628">Seedance 2.5（4–30s · 30参考图）</option>
+                <option value="doubao-seedance-2-5-flash">Seedance 2.5 Flash（4–30s）</option>
+                <option value="ep-custom">自定义接入点 (ep-*)</option>
+              </select>
+            </div>
+            <div class="field" style="flex: 0 0 110px;">
+              <label for="vg-res">分辨率</label>
+              <select id="vg-res">
+                <option value="480p">480p</option>
+                <option value="720p" selected>720p</option>
+                <option value="1080p">1080p</option>
+              </select>
+            </div>
+            <div class="field" style="flex: 0 0 120px;">
+              <label for="vg-ratio">宽高比</label>
+              <select id="vg-ratio">
+                <option value="adaptive" selected>adaptive (含首尾帧锁定)</option>
+                <option value="16:9">16:9</option>
+              </select>
+            </div>
+            <div class="field" style="flex: 0 0 90px;">
+              <label for="vg-dur">时长(秒)</label>
+              <input id="vg-dur" type="number" min="4" max="12" value="5">
+            </div>
+          </div>
+          <div class="field">
+            <label for="vg-prompt">节点补充提示词（与上游 Prompt 合并）</label>
+            <textarea id="vg-prompt">镜头缓缓推进，街灯与雨夜水面反光柔和流动，保持人物轮廓稳定。</textarea>
+          </div>
+          <div class="row">
+            <button type="button" class="btn primary" id="btn-open-confirm">预览参数并生成视频</button>
+            <button type="button" class="btn danger" id="btn-cancel-task" hidden>取消生成</button>
+            <button type="button" class="btn warn" id="btn-tail-chain">提取尾帧接续下一镜</button>
+          </div>
+          <div class="notice" id="vg-task-log">空闲：上游参数修改不会自动触发付费视频生成。</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="kind">LOCAL CAS</span>
+            <strong>内嵌 MP4 预览（Range 206 流）</strong>
+          </div>
+          <div class="version-tabs" id="vg-versions">
+            <button type="button" class="btn version-pill" data-vg-ver="1" aria-pressed="true">v1 · 5.0s · 720p</button>
+            <button type="button" class="btn version-pill" data-vg-ver="2" aria-pressed="false">v2 · 5.0s · 720p</button>
+          </div>
+          <div class="preview-box">
+            <div class="preview-canvas">
+              <div>
+                <strong id="vg-player-title">正在预览 v1 · /__audioui__/media?...&amp;asset=primary</strong>
+                <div class="mono">1280 × 720 · H.264 + AAC · 5000ms · 已固化本地 CAS</div>
+              </div>
+            </div>
+          </div>
+          <p class="hint">点击「提取尾帧接续下一镜」将由 Go 在单次事务中原子创建 Image(extract_frame) + 下一镜 VideoGen(first_frame, aspectRatio=adaptive)。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="secrets" hidden>
+      <div class="card" style="max-width: 620px;">
+        <div class="card-head">
+          <span class="kind">DPAPI</span>
+          <strong>系统抽屉 · 火山方舟 Seedance 凭据</strong>
+          <span class="status-chip warn" id="cred-chip">未配置</span>
+        </div>
+        <p class="hint">密钥仅经 Windows DPAPI（CryptProtectData）加密存于 &lt;exe&gt;/data/secrets.dpapi，绝不写入 project.json、日志或 Agent 上下文。</p>
+        <div class="field">
+          <label for="cred-input">Seedance API Key</label>
+          <div class="row">
+            <input id="cred-input" type="password" placeholder="输入火山方舟 Ark API Key">
+            <button type="button" class="btn primary" id="btn-save-cred">保存密钥</button>
+            <button type="button" class="btn danger" id="btn-del-cred" disabled>清除密钥</button>
+          </div>
+        </div>
+        <div class="notice" id="cred-log">状态：尚未配置 Seedance API Key。</div>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="confirm-modal" id="vg-confirm-modal" aria-labelledby="vg-confirm-title">
+    <h2 id="vg-confirm-title" style="margin:0 0 8px;font-size:16px;">确认提交付费视频生成任务</h2>
+    <p class="hint" style="margin-bottom:10px;">将按以下参数向火山方舟 Seedance 提交一次异步生成；上游后续更改不会自动重跑此节点。</p>
+    <div class="preview-box" style="margin-bottom:12px;">
+      <div><strong>模型：</strong><span id="modal-model"></span></div>
+      <div><strong>规格：</strong><span id="modal-spec"></span></div>
+      <div><strong>槽位：</strong>first_frame (首帧图 v1) + prompt</div>
+      <div><strong>凭据：</strong><span id="modal-cred">已就绪</span></div>
+    </div>
+    <div class="row" style="justify-content:flex-end;">
+      <button type="button" class="btn" id="btn-close-modal">取消</button>
+      <button type="button" class="btn primary" id="btn-submit-modal">确认并提交生成</button>
+    </div>
+  </dialog>
+
+  <script>
+    const tabs = document.querySelectorAll('nav.tabs button');
+    const panels = document.querySelectorAll('section.panel');
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        tabs.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        panels.forEach((p) => { p.hidden = p.dataset.panel !== target; });
+      });
+    });
+
+    // 1. Slots demo
+    let collapsed = false;
+    document.getElementById('toggle-collapse').addEventListener('click', (e) => {
+      collapsed = !collapsed;
+      document.getElementById('slot-list').hidden = collapsed;
+      e.target.textContent = collapsed ? '展开' : '折叠（56px）';
+      document.getElementById('slot-collapse-state').textContent = collapsed
+        ? '已折叠 · 5 个左侧槽位 Handle 仍保留测量'
+        : '已展开 · 5 个目标槽位始终可测量';
+    });
+    function updateEdgeSummary() {
+      const role = document.getElementById('demo-edge-role').value;
+      const ver = document.getElementById('demo-edge-version').value;
+      document.getElementById('edge-summary').textContent =
+        `当前边：首帧图 → 镜头 01（槽位 ${role} · ${ver === '0' ? '未绑定版本' : '已固定版本 v' + ver}）。`;
+    }
+    document.getElementById('demo-edge-role').addEventListener('change', updateEdgeSummary);
+    document.getElementById('demo-edge-version').addEventListener('change', updateEdgeSummary);
+
+    // 2. Image demo
+    const imgData = {
+      1: { title: 'v1 · 本地导入图像', meta: '1920 × 1080 · PNG · 1.2 MB · scene01_keyframe.png' },
+      2: { title: 'v2 · 抽帧图像（last_frame）', meta: '1280 × 720 · PNG · 412 KB · 来源 镜头01 v1 尾帧' },
+    };
+    document.querySelectorAll('[data-img-ver]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = btn.dataset.imgVer;
+        document.querySelectorAll('[data-img-ver]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        document.getElementById('img-preview-title').textContent = imgData[v].title;
+        document.getElementById('img-preview-meta').textContent = imgData[v].meta;
+      });
+    });
+    document.getElementById('extract-mode').addEventListener('change', (e) => {
+      document.getElementById('extract-ms').disabled = e.target.value !== 'at_ms';
+    });
+    document.getElementById('btn-mock-import').addEventListener('click', () => {
+      document.getElementById('img-op-log').textContent = '已模拟导入本地图像并生成不可变新版本（不自动修改下游绑定）。';
+    });
+    document.getElementById('btn-mock-extract').addEventListener('click', () => {
+      document.getElementById('img-op-log').textContent = '已模拟调用 ExtractVideoFrame 提取帧并固化至 MediaArtifactStore。';
+    });
+
+    // 3. VideoGen demo
+    const modal = document.getElementById('vg-confirm-modal');
+    let timer = null;
+    document.getElementById('btn-open-confirm').addEventListener('click', () => {
+      document.getElementById('modal-model').textContent = document.getElementById('vg-model').value;
+      document.getElementById('modal-spec').textContent =
+        `${document.getElementById('vg-res').value} · ${document.getElementById('vg-ratio').value} · ${document.getElementById('vg-dur').value}s`;
+      modal.showModal();
+    });
+    document.getElementById('btn-close-modal').addEventListener('click', () => modal.close());
+    document.getElementById('btn-submit-modal').addEventListener('click', () => {
+      modal.close();
+      const chip = document.getElementById('vg-status-chip');
+      const log = document.getElementById('vg-task-log');
+      const cancelBtn = document.getElementById('btn-cancel-task');
+      chip.className = 'status-chip warn';
+      chip.textContent = 'running · 轮询中';
+      log.textContent = '异步任务运行中：queued → running → downloading → verifying…';
+      cancelBtn.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        chip.className = 'status-chip ok';
+        chip.textContent = 'v2 · 已固化';
+        log.textContent = '已完成：新版本 v2 已固化至本地 CAS；原有下游绑定仍固定在 v1。';
+        cancelBtn.hidden = true;
+      }, 1200);
+    });
+    document.getElementById('btn-cancel-task').addEventListener('click', () => {
+      clearTimeout(timer);
+      document.getElementById('vg-status-chip').className = 'status-chip danger';
+      document.getElementById('vg-status-chip').textContent = '已取消';
+      document.getElementById('vg-task-log').textContent = '任务已取消并释放节点锁。';
+      document.getElementById('btn-cancel-task').hidden = true;
+    });
+    document.getElementById('btn-tail-chain').addEventListener('click', () => {
+      document.getElementById('vg-task-log').textContent =
+        '已模拟原子创建 Image(尾帧) → VideoGen(下一镜 · first_frame · adaptive)。';
+    });
+    document.querySelectorAll('[data-vg-ver]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = btn.dataset.vgVer;
+        document.querySelectorAll('[data-vg-ver]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        document.getElementById('vg-player-title').textContent = `正在预览 v${v} · /__audioui__/media?...&asset=primary`;
+      });
+    });
+
+    // 4. DPAPI secrets demo
+    document.getElementById('btn-save-cred').addEventListener('click', () => {
+      const val = document.getElementById('cred-input').value.trim();
+      if (!val) return;
+      const tail = val.slice(-4).padStart(4, '*');
+      document.getElementById('cred-chip').className = 'status-chip ok';
+      document.getElementById('cred-chip').textContent = `已配置 · ****${tail}`;
+      document.getElementById('cred-input').value = '';
+      document.getElementById('btn-del-cred').disabled = false;
+      document.getElementById('cred-log').textContent = `已通过 Windows DPAPI 加密保存（尾号 ****${tail}）。`;
+    });
+    document.getElementById('btn-del-cred').addEventListener('click', () => {
+      document.getElementById('cred-chip').className = 'status-chip warn';
+      document.getElementById('cred-chip').textContent = '未配置';
+      document.getElementById('btn-del-cred').disabled = true;
+      document.getElementById('cred-log').textContent = '已清除 Seedance API Key。';
+    });
+  </script>
+</body>
+</html>
