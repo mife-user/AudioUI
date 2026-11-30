@@ -3,7 +3,7 @@
 > **先看这页，再按任务进入相应文档。** M2 已于 2026-11-08 通过用户整体验收；M2 后、M3 前的工作台交互优化 U1～U25 已完成各自已确认范围，U8 仅完成离线能力核对、WebSearch 未接入且 AC-U-18 未验收，U9 页面验收已完成。独立代码质量前置专项 Q-0～Q-7 均已通过用户验收，专项出口完成；M3 尚未开始，状态以[路线图](dev/roadmap.md)为准。
 >
 > - [当前计划与阶段计划总览](plans/README.md)
-> - [待评审方案：专攻视频生成的混合节点与一键成片方案（RM-020）](plans/active/video-generation-workbench-plan.md)（5 项核心方向与 `V1-1` v6 字段契约已确认；`V1-1` 与按用户指令推进的 `V1-2` 代码与离线自检已完成、待用户验收，`V1-3` 及后续子任务未开始）
+> - [待评审方案：专攻视频生成的混合节点与一键成片方案（RM-020）](plans/active/video-generation-workbench-plan.md)（5 项核心方向、v6 契约与 Seedance 模型白名单已确认；`V1-1` 与 `V1-2` **已于 2026-11-29 通过用户验收**，`V1-3` 后端闭环与 `V1-4` 前端多模态 UI 代码及离线自检已完成、**均待用户验收**，`V2～V4` 尚未开始）
 > - [当前工作计划：画布、节点与 Agent 交互优化](plans/active/canvas-workbench-optimization-plan.md)
 > - [已评审代码质量计划：前后端优化与精简函数注释](plans/active/code-quality-optimization-plan.md)（独立维护专项及 M3 启动前置；Q-0～Q-7 均已通过用户验收，专项出口完成）
 > - [M2 阶段任务手册](plans/stages/M2/m2-workplan.md)

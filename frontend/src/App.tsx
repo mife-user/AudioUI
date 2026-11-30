@@ -6,6 +6,7 @@ import type { GraphMutationReceipt } from '../bindings/audio-ui/internal/domain/
 import { useWorkspaceBridge } from './hooks/useWorkspaceBridge'
 import { PendingControllerProvider, usePendingController } from './hooks/usePendingController'
 import { RunRequestProvider } from './hooks/RunRequestContext'
+import { selectHasActiveMediaTask, useMediaTaskStore } from './stores/mediaTaskStore'
 import { useRunStore } from './stores/runStore'
 import { useWorkspaceStore } from './stores/workspaceStore'
 import { AboutDialog } from './ui/AboutDialog'
@@ -172,7 +173,8 @@ function App() {
     }
   }, [bridge])
 
-  const isBusy = workspaceSnapshot?.runs?.some((run) => run.status === 'starting' || run.status === 'running') ?? false
+  const hasActiveMediaTask = useMediaTaskStore(selectHasActiveMediaTask)
+  const isBusy = hasActiveMediaTask || (workspaceSnapshot?.runs?.some((run) => run.status === 'starting' || run.status === 'running') ?? false)
   const version = env?.version || 'dev'
 
   return (

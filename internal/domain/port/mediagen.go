@@ -65,6 +65,7 @@ type MultimodalWorkflow interface {
 	ReleaseTaskLock(ctx context.Context, taskID string) error
 	CommitNodeAssetVersion(ctx context.Context, input CommitAssetVersionInput) (entity.Project, entity.AssetVersion, error)
 	CommitExtractedFrameChain(ctx context.Context, input CommitFrameChainInput) (entity.Project, entity.Node, *entity.Node, error)
+	GetNodeAssetVersion(ctx context.Context, nodeID string, version int, expectedProjectID string) (entity.AssetVersionDetail, error)
 }
 
 // SecretStore manages encrypted local provider API credentials (DPAPI on Windows).

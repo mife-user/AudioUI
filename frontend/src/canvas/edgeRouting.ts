@@ -11,13 +11,15 @@ import type { Edge as ProjectEdge } from '../../bindings/audio-ui/internal/domai
 export type CanvasEdgeData = {
   sourceNodeId: string
   targetNodeId: string
+  targetHandleId?: string
+  allowSameNodeSlotReconnect?: boolean
   obstacles: CanvasNodeRect[]
   projectId: string
   edge: ProjectEdge
   reconnectable: boolean
   reconnectSlot: number
   reconnectableTargetIds: string[]
-  onReconnectTarget?: (projectId: string, edge: ProjectEdge, targetNodeId: string) => void
+  onReconnectTarget?: (projectId: string, edge: ProjectEdge, targetNodeId: string, targetHandleId?: string | null) => void
   onReconnectHoverTarget?: (targetNodeId: string | null, valid: boolean) => void
   onOpenRelation?: (edgeId: string, anchor: Element) => void
 }

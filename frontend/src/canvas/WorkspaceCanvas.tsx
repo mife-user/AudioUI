@@ -14,6 +14,7 @@ import {
   type NodeMouseHandler,
 } from '@xyflow/react'
 import type { GraphMutationReceipt, Node, NodeParams, RunStartOptions, RunStartResult, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
+import { mediaGenAPI as defaultMediaGenAPI, type MediaGenAPI } from '../api/mediagen'
 import { startRun as startRunAPI } from '../api/runs'
 import { graphAPI, type GraphAPI, type TopicCandidateFixture } from './graphApi'
 import { useCanvasNodeLayout } from './useCanvasNodeLayout'
@@ -30,10 +31,12 @@ import { CandidateNode } from './CandidateNode'
 import { CanvasContextMenu, type CanvasCreateType } from './CanvasContextMenu'
 import { ChainQuickBar } from './ChainQuickBar'
 import { AgentNode } from './AgentNode'
+import { ImageNode } from './ImageNode'
 import { MultimodalPlaceholderNode } from './MultimodalPlaceholderNode'
 import { ScriptNode } from './ScriptNode'
 import { PromptNode } from './PromptNode'
 import { TopicNode } from './TopicNode'
+import { VideoGenNode } from './VideoGenNode'
 
 const nodeTypes = {
   topic: TopicNode,
@@ -42,10 +45,10 @@ const nodeTypes = {
   agent: AgentNode,
   script: ScriptNode,
   storyboard: MultimodalPlaceholderNode,
-  image: MultimodalPlaceholderNode,
+  image: ImageNode,
   image_gen: MultimodalPlaceholderNode,
   audio: MultimodalPlaceholderNode,
-  video_gen: MultimodalPlaceholderNode,
+  video_gen: VideoGenNode,
   video_compose: MultimodalPlaceholderNode,
 }
 const edgeTypes = { workspace: CanvasEdge }
@@ -68,6 +71,7 @@ type Props = {
   onRegisterDraftFlush?: (flush: (projectId: string) => Promise<boolean>) => () => void
   onRegisterNodeLocator?: (locator: NodeLocator) => () => void
   api?: GraphAPI
+  mediaGen?: MediaGenAPI
   candidateFixtures?: Record<string, TopicCandidateFixture[]>
   onStartRun?: (nodeId: string, projectId: string, options?: RunStartOptions) => Promise<RunStartResult>
   workspaceSyncError?: { message: string; retry: () => void }
@@ -95,7 +99,7 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api, candidateFixtures, onStartRun, workspaceSyncError }: Props & { api: GraphAPI }) {
+function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api, mediaGen, candidateFixtures, onStartRun, workspaceSyncError }: Props & { api: GraphAPI; mediaGen: MediaGenAPI }) {
   const projectId = snapshot.project?.id ?? ''
   const graphNodes = snapshot.nodes ?? []
   const [measuredHandleState, setMeasuredHandleState] = useState<MeasuredHandleState>({ projectId: '', byNode: {} })
@@ -130,6 +134,13 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     topicFlushers.current.set(nodeId, entry)
     return () => {
       if (topicFlushers.current.get(nodeId) === entry) topicFlushers.current.delete(nodeId)
+    }
+  }, [])
+  const registerNodeDraftFlush = useCallback((nodeId: string, ownerProjectId: string, flush: () => Promise<boolean>) => {
+    const entry = { projectId: ownerProjectId, flush }
+    nodeDraftFlushers.current.set(nodeId, entry)
+    return () => {
+      if (nodeDraftFlushers.current.get(nodeId) === entry) nodeDraftFlushers.current.delete(nodeId)
     }
   }, [])
   const measuredHandleLayouts = measuredHandleState.projectId === projectId
@@ -189,6 +200,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   } = relations
   const promptFlushers = useRef(new Map<string, RegisteredFlush>())
   const topicFlushers = useRef(new Map<string, RegisteredFlush>())
+  const nodeDraftFlushers = useRef(new Map<string, RegisteredFlush>())
   const hasActiveRun = (snapshot.runs ?? []).some((run) => run.status === 'starting' || run.status === 'running')
   const globalRunBusy = hasActiveRun || Boolean(runSubmittingNodeId)
   const globalRunBusyRef = useRef(globalRunBusy)
@@ -215,14 +227,32 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
 
     if (!await retryPendingSync(ownerProjectId)) return false
     for (const node of graphNodes) {
-      const registry = node.type === 'prompt' ? promptFlushers.current : node.type === 'topic' ? topicFlushers.current : null
-      const registered = registry?.get(node.id)
+      const registry = node.type === 'prompt'
+        ? promptFlushers.current
+        : node.type === 'topic'
+          ? topicFlushers.current
+          : nodeDraftFlushers.current
+      const registered = registry.get(node.id)
       if (!registered || registered.projectId !== ownerProjectId) continue
       if (!await registered.flush()) return false
     }
     if (currentProjectId.current !== ownerProjectId) return false
     return await retryPendingSync(ownerProjectId)
   }, [busy, connectSubmitting, currentProjectId, graphNodes, retryPendingSync])
+
+  const flushUpstreamPromptsForNode = useCallback(async (targetNodeId: string, ownerProjectId: string) => {
+    if (currentProjectId.current !== ownerProjectId) throw new Error('PROJECT_CHANGED: 工程已切换，已取消参数保存。')
+    const current = snapshotRef.current
+    const nodeById = new Map((current.nodes ?? []).map((node) => [node.id, node]))
+    for (const edge of current.edges ?? []) {
+      if (edge.kind !== 'connection' || edge.targetNodeId !== targetNodeId) continue
+      if (nodeById.get(edge.sourceNodeId)?.type !== 'prompt') continue
+      const registered = promptFlushers.current.get(edge.sourceNodeId)
+      if (!registered || registered.projectId !== ownerProjectId) continue
+      if (!await registered.flush()) return false
+    }
+    return currentProjectId.current === ownerProjectId
+  }, [])
 
   useEffect(() => onRegisterDraftFlush?.(flushWorkspaceDrafts), [flushWorkspaceDrafts, onRegisterDraftFlush])
 
@@ -238,18 +268,32 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
     }
   }, [onSelectNode, projectId])
 
-  const createNode = useCallback(async (type: ChildNodeType, parentId: string, position: Node['position'], selectAfterSync = false) => {
+  const createNode = useCallback(async (type: Exclude<CanvasCreateType, 'topic'>, parentId: string, position: Node['position'], selectAfterSync = false) => {
     if (mutationBlockedRef.current || createInFlight.current) return
     createInFlight.current = true
     const requestId = ++createRequestId.current
-    const label = type === 'prompt' ? '提示词' : type === 'agent' ? 'Agent' : 'Script'
+    const labelMap: Record<Exclude<CanvasCreateType, 'topic'>, string> = {
+      prompt: '提示词',
+      agent: 'Agent',
+      script: 'Script',
+      image: '图像',
+      video_gen: '视频生成',
+    }
+    const titleMap: Record<Exclude<CanvasCreateType, 'topic'>, string> = {
+      prompt: '新提示词',
+      agent: '新 Agent',
+      script: '新脚本',
+      image: '新图像',
+      video_gen: '新视频生成',
+    }
+    const label = labelMap[type]
     setBusy(true)
     setError('')
     try {
       const receipt = await api.addNode({
         projectId,
         type,
-        title: type === 'prompt' ? '新提示词' : type === 'agent' ? '新 Agent' : '新脚本',
+        title: titleMap[type],
         parent: parentId,
         parentCandidate: null,
         position,
@@ -391,19 +435,24 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       runSubmittingInputNodeIDs,
       candidateErrors,
       candidateLoading,
+      mediaGenAPI: mediaGen,
       onUpdateTopicParams: saveNodeParams,
       onUpdateNodeParams: saveNodeParams,
       onStartRun: startNodeRun,
       onGetScriptVersion: api.getScriptVersion,
+      onGetNodeAssetVersion: api.getNodeAssetVersion,
       onRegisterPromptFlush: registerPromptFlush,
       onRegisterTopicFlush: registerTopicFlush,
+      onRegisterNodeDraftFlush: registerNodeDraftFlush,
+      onFlushUpstreamPrompts: flushUpstreamPromptsForNode,
+      onSyncGraphReceipt: syncMutation,
       onNodeHandlesMeasured,
       onSetNodeLayout: applyNodeLayout,
       onSetNodeCollapsed: applyNodeCollapsed,
       onLocateNode: locateNode,
       reconnectDropTarget: reconnectDropTarget ?? undefined,
     }),
-    [snapshot, addChild, candidateMap, candidateErrors, candidateLoading, mutationBlocked, paramsEditingDisabled, runSubmittingNodeId, runSubmittingInputNodeIDs, saveNodeParams, startNodeRun, api.getScriptVersion, registerPromptFlush, registerTopicFlush, onNodeHandlesMeasured, applyNodeLayout, applyNodeCollapsed, locateNode, reconnectDropTarget],
+    [snapshot, addChild, candidateMap, candidateErrors, candidateLoading, mutationBlocked, paramsEditingDisabled, runSubmittingNodeId, runSubmittingInputNodeIDs, mediaGen, saveNodeParams, startNodeRun, api.getScriptVersion, api.getNodeAssetVersion, registerPromptFlush, registerTopicFlush, registerNodeDraftFlush, flushUpstreamPromptsForNode, syncMutation, onNodeHandlesMeasured, applyNodeLayout, applyNodeCollapsed, locateNode, reconnectDropTarget],
   )
 
   useEffect(() => {
@@ -570,7 +619,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       if (!mutationBlocked) setError('连接目标不合法，工程图未修改。')
       return
     }
-    void submitConnection(connection.source, connection.target)
+    void submitConnection(connection.source, connection.target, connection.sourceHandle, connection.targetHandle)
   }, [mutationBlocked, submitConnection, validConnection])
 
   const onNodeClick: NodeMouseHandler<CanvasFlowNode> = () => {
@@ -704,10 +753,10 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   )
 }
 
-export function WorkspaceCanvas({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api = graphAPI, candidateFixtures, onStartRun = startRunAPI, workspaceSyncError }: Props) {
+export function WorkspaceCanvas({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api = graphAPI, mediaGen = defaultMediaGenAPI, candidateFixtures, onStartRun = startRunAPI, workspaceSyncError }: Props) {
   return (
     <ReactFlowProvider>
-      <CanvasBody snapshot={snapshot} onSelectNode={onSelectNode} onGraphMutation={onGraphMutation} onRegisterDraftFlush={onRegisterDraftFlush} onRegisterNodeLocator={onRegisterNodeLocator} api={api} candidateFixtures={candidateFixtures} onStartRun={onStartRun} workspaceSyncError={workspaceSyncError} />
+      <CanvasBody snapshot={snapshot} onSelectNode={onSelectNode} onGraphMutation={onGraphMutation} onRegisterDraftFlush={onRegisterDraftFlush} onRegisterNodeLocator={onRegisterNodeLocator} api={api} mediaGen={mediaGen} candidateFixtures={candidateFixtures} onStartRun={onStartRun} workspaceSyncError={workspaceSyncError} />
     </ReactFlowProvider>
   )
 }

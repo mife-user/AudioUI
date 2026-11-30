@@ -9,7 +9,7 @@ AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：工程
 - 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收；M2 后工作台优化（U1～U7、U9、U10～U25）及代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；U8 已按离线能力核对范围完成（WebSearch 未接入、`AC-U-18` 仍未验收）。整体优先级以[路线图](docs/dev/roadmap.md)为准。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：存量画布优化与 Q-0～Q-7 验收事实见[计划总导航](docs/plans/README.md)；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）与 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 探测/抽帧、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展）**已于 2026-11-29 通过用户验收**（分别见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`、`docs/dev/evidence/v1-2-media-cas-ffmpeg.md`）；`V1-3`（`VideoProvider`/Seedance 白名单适配、Windows DPAPI `secrets.dpapi`、`media_tasks` 状态机与恢复、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-3-seedance-mediagen.md`）；`V1-4` 前端多模态 UI 及后续模块尚未实现；RM-019 云端仍待评估。
+- 当前目标：存量画布优化与 Q-0～Q-7 验收事实见[计划总导航](docs/plans/README.md)；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）与 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 探测/抽帧、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展）**已于 2026-11-29 通过用户验收**（分别见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`、`docs/dev/evidence/v1-2-media-cas-ffmpeg.md`）；`V1-3`（`VideoProvider`/Seedance 白名单适配、Windows DPAPI `secrets.dpapi`、`media_tasks` 状态机与恢复、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-3-seedance-mediagen.md`）；`V1-4`（前端多模态 UI 与本地 `/__audioui__/media` Range 预览闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-4-multimodal-ui.md`）；`V2～V4` 尚未实现；RM-019 云端仍待评估。
 
 ## 开工前必读
 

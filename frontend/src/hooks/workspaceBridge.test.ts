@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RunStatus, TranscriptKind } from '../../bindings/audio-ui/internal/domain/valueobject'
-import type { Node, RunSnapshot, WorkspaceRunSummary, WorkspaceSnapshotResult } from '../../bindings/audio-ui/internal/domain/entity'
+import { MediaTaskStatus, NodeType, RunStatus, TranscriptKind } from '../../bindings/audio-ui/internal/domain/valueobject'
+import type { MediaTaskSummary, Node, RunSnapshot, WorkspaceRunSummary, WorkspaceSnapshotResult } from '../../bindings/audio-ui/internal/domain/entity'
+import type { MediaTaskEvent } from '../api/mediagen'
 import type { RunEvent, TranscriptItem } from '../api/runs'
 import type { WorkspaceChangedEvent } from '../api/workspace'
+import { selectLatestTaskForNode, useMediaTaskStore } from '../stores/mediaTaskStore'
 import { useRunStore } from '../stores/runStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { WorkspaceBridge } from './workspaceBridge'
@@ -395,5 +397,45 @@ describe('WorkspaceBridge', () => {
     expect(setup.interruptRun).toHaveBeenCalledWith('r1')
     expect(setup.respondRunPermission).toHaveBeenCalledWith('r1', 'perm1', 'deny')
     expect(setup.respondRunQuestion).toHaveBeenCalledWith('r1', 'question1', 'other text', 'other')
+  })
+
+  it('loads project media tasks and refreshes workspace when a mediagen:task reaches terminal status', async () => {
+    const mediaListeners: ((event: MediaTaskEvent) => void)[] = []
+    const task: MediaTaskSummary = {
+      id: 'mt_1',
+      projectId: 'p_one',
+      nodeId: 'n_vg',
+      nodeType: NodeType.NodeTypeVideoGen,
+      provider: 'seedance',
+      model: 'doubao-seedance-1-5-pro-251215',
+      status: MediaTaskStatus.MediaTaskRunning,
+      createdAt: '2026-11-30T00:00:00Z',
+      updatedAt: '2026-11-30T00:00:01Z',
+    }
+    const setup = makeAPI(workspaceResult('p_one', 1))
+    setup.api.listMediaTasks = vi.fn().mockResolvedValue([task])
+    setup.api.subscribeMediaTaskEvents = vi.fn((listener: (event: MediaTaskEvent) => void) => {
+      mediaListeners.push(listener)
+      return () => undefined
+    })
+
+    const app = bridge(setup.api)
+    app.start()
+    await vi.waitFor(() => {
+      expect(selectLatestTaskForNode('n_vg', 'p_one')(useMediaTaskStore.getState())?.status).toBe(MediaTaskStatus.MediaTaskRunning)
+    })
+
+    const initialCalls = setup.getWorkspaceSnapshot.mock.calls.length
+    mediaListeners[0]({
+      projectId: 'p_one',
+      taskId: 'mt_1',
+      nodeId: 'n_vg',
+      status: MediaTaskStatus.MediaTaskSucceeded,
+      assetVersion: 1,
+      updatedAt: '2026-11-30T00:00:05Z',
+    })
+
+    await vi.waitFor(() => expect(setup.getWorkspaceSnapshot.mock.calls.length).toBeGreaterThan(initialCalls))
+    expect(selectLatestTaskForNode('n_vg', 'p_one')(useMediaTaskStore.getState())?.status).toBe(MediaTaskStatus.MediaTaskSucceeded)
   })
 })

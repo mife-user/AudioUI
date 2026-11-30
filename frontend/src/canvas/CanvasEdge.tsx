@@ -30,7 +30,12 @@ function horizontalDirection(position: Position): -1 | 1 {
   return position === Position.Left ? -1 : 1
 }
 
-function inputNodeAt(clientX: number, clientY: number): string | null {
+type InputTargetHit = {
+  nodeId: string
+  handleId: string | null
+}
+
+function inputTargetAt(clientX: number, clientY: number): InputTargetHit | null {
   const element = document.elementFromPoint(clientX, clientY)
   const directHandle = element?.closest<HTMLElement>('.react-flow__handle.target')
   const hitNode = directHandle?.closest<HTMLElement>('.react-flow__node') ?? element?.closest<HTMLElement>('.react-flow__node')
@@ -41,7 +46,20 @@ function inputNodeAt(clientX: number, clientY: number): string | null {
     const bounds = candidate.getBoundingClientRect()
     return clientX >= bounds.left && clientX <= bounds.right && clientY >= bounds.top && clientY <= bounds.bottom
   })
-  return handle?.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? null
+  const nodeId = handle?.closest<HTMLElement>('.react-flow__node')?.dataset.id ?? null
+  if (!nodeId) return null
+  return { nodeId, handleId: handle?.dataset.handleid ?? null }
+}
+
+function isValidReconnectHit(hit: InputTargetHit | null, data: CanvasEdgeData | undefined): boolean {
+  if (!hit || !data) return false
+  if (data.reconnectableTargetIds.includes(hit.nodeId)) return true
+  return Boolean(
+    data.allowSameNodeSlotReconnect
+    && hit.nodeId === data.targetNodeId
+    && hit.handleId
+    && hit.handleId !== data.targetHandleId,
+  )
 }
 
 export function CanvasEdge({
@@ -110,8 +128,9 @@ export function CanvasEdge({
     event.preventDefault()
     event.stopPropagation()
     const pointer = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    const targetNodeId = inputNodeAt(event.clientX, event.clientY)
-    const valid = Boolean(targetNodeId && data?.reconnectableTargetIds.includes(targetNodeId))
+    const hit = inputTargetAt(event.clientX, event.clientY)
+    const targetNodeId = hit?.nodeId ?? null
+    const valid = isValidReconnectHit(hit, data)
     reportHover(targetNodeId, valid)
     setDrag({ ...drag, pointer, targetNodeId, valid })
   }
@@ -120,13 +139,14 @@ export function CanvasEdge({
     if (!drag) return
     event.preventDefault()
     event.stopPropagation()
-    const targetNodeId = inputNodeAt(event.clientX, event.clientY)
-    const valid = Boolean(targetNodeId && data?.reconnectableTargetIds.includes(targetNodeId))
+    const hit = inputTargetAt(event.clientX, event.clientY)
+    const valid = isValidReconnectHit(hit, data)
     const expectedProjectId = drag.projectId
     const expectedEdge = drag.edge
+    const currentHandleId = data?.targetHandleId ?? null
     cancelDrag()
-    if (valid && targetNodeId && targetNodeId !== expectedEdge.targetNodeId) {
-      data?.onReconnectTarget?.(expectedProjectId, expectedEdge, targetNodeId)
+    if (valid && hit && (hit.nodeId !== expectedEdge.targetNodeId || (hit.handleId && hit.handleId !== currentHandleId))) {
+      data?.onReconnectTarget?.(expectedProjectId, expectedEdge, hit.nodeId, hit.handleId)
     }
   }
 

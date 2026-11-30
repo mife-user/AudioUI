@@ -3,7 +3,7 @@ import type { Edge } from '@xyflow/react'
 import type { Edge as ProjectEdge, GraphMutationReceipt, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
 import { EdgeRole } from '../../bindings/audio-ui/internal/domain/valueobject'
 import type { GraphAPI } from './graphApi'
-import { inputHandleId } from './flowModel'
+import { inputHandleId, isMultimodalNodeType, parseTargetHandleRole } from './flowModel'
 
 type Params = {
   projectId: string
@@ -148,18 +148,23 @@ export function useCanvasRelations({
     if (!liveEdge || liveEdge.sourceNodeId !== edge.sourceNodeId || liveEdge.targetNodeId !== edge.targetNodeId || liveEdge.kind !== 'connection') return
     if ((liveEdge.sourceVersion ?? 0) === version) return
     const source = (current.nodes ?? []).find((candidate) => candidate.id === liveEdge.sourceNodeId)
-    if (source?.type !== 'script') return
+    const isScriptSource = source?.type === 'script'
+    const isMultimodalSource = source ? isMultimodalNodeType(source.type) : false
+    if (!source || (!isScriptSource && !isMultimodalSource)) return
     const locked = new Set(current.lockedNodeIds ?? [])
     if (locked.has(liveEdge.sourceNodeId) || locked.has(liveEdge.targetNodeId)) return
 
     scriptVersionInFlight.current.add(edge.id)
     setScriptVersionSavingEdgeIDs((currentIDs) => new Set(currentIDs).add(edge.id))
+    const label = isScriptSource ? 'Script 输入版本' : '多模态输入版本'
     try {
-      const receipt = await api.setEdgeScriptVersion(edge.id, version, projectId)
+      const receipt = isScriptSource
+        ? await api.setEdgeScriptVersion(edge.id, version, projectId)
+        : await (api.setEdgeSourceVersion ?? api.setEdgeScriptVersion)(edge.id, version, projectId)
       if (currentProjectId.current !== projectId || receipt.projectId !== projectId) return
-      await syncMutation(receipt, 'Script 输入版本')
+      await syncMutation(receipt, label)
     } catch (failure) {
-      if (currentProjectId.current === projectId) setError(`保存 Script 输入版本失败：${errorMessage(failure)}`)
+      if (currentProjectId.current === projectId) setError(`保存${label}失败：${errorMessage(failure)}`)
     } finally {
       scriptVersionInFlight.current.delete(edge.id)
       setScriptVersionSavingEdgeIDs((currentIDs) => {
@@ -178,7 +183,12 @@ export function useCanvasRelations({
     })
   }, [])
 
-  const reconnectTarget = useCallback(async (expectedProjectId: string, expectedEdge: ProjectEdge, targetNodeId: string) => {
+  const reconnectTarget = useCallback(async (
+    expectedProjectId: string,
+    expectedEdge: ProjectEdge,
+    targetNodeId: string,
+    targetHandleId?: string | null,
+  ) => {
     const ownerProjectId = expectedProjectId
     if (ownerProjectId !== projectId || currentProjectId.current !== ownerProjectId || mutationBlockedRef.current || runStartInFlight.current
       || connectInFlight.current || scriptVersionInFlight.current.has(expectedEdge.id)) return
@@ -188,8 +198,11 @@ export function useCanvasRelations({
       setError('连接已发生变化，原连接保持不变。请按当前画布重试。')
       return
     }
-    if (liveEdge.kind !== 'connection' || targetNodeId === liveEdge.targetNodeId) return
+    if (liveEdge.kind !== 'connection') return
     const target = (current.nodes ?? []).find((node) => node.id === targetNodeId)
+    const currentRole = liveEdge.edgeRole || EdgeRole.EdgeRoleDefault
+    const nextRole = target ? parseTargetHandleRole(target.type, targetHandleId) : EdgeRole.EdgeRoleDefault
+    if (targetNodeId === liveEdge.targetNodeId && nextRole === currentRole) return
     const locked = new Set(current.lockedNodeIds ?? [])
     if (!target || !inputHandleId(target) || locked.has(liveEdge.sourceNodeId) || locked.has(liveEdge.targetNodeId) || locked.has(targetNodeId)) {
       setError('连接目标不存在或处于运行锁中，原连接保持不变。')
@@ -200,15 +213,19 @@ export function useCanvasRelations({
     setConnectSubmitting(true)
     setError('')
     try {
-      const receipt = await api.reconnectTarget({
+      const request: Parameters<GraphAPI['reconnectTarget']>[0] = {
         projectId: ownerProjectId,
         expectedEdge: {
           ...liveEdge,
           sourcePort: liveEdge.sourcePort || 'default',
-          edgeRole: liveEdge.edgeRole || EdgeRole.EdgeRoleDefault,
+          edgeRole: currentRole,
         },
         targetNodeId,
-      })
+      }
+      if (nextRole !== EdgeRole.EdgeRoleDefault || currentRole !== EdgeRole.EdgeRoleDefault) {
+        request.edgeRole = nextRole
+      }
+      const receipt = await api.reconnectTarget(request)
       if (currentProjectId.current !== ownerProjectId || receipt.projectId !== ownerProjectId) return
       await syncMutation(receipt, '改接连接')
     } catch (failure) {
@@ -219,14 +236,29 @@ export function useCanvasRelations({
     }
   }, [api, currentProjectId, mutationBlockedRef, projectId, runStartInFlight, setError, snapshotRef, syncMutation])
 
-  const submitConnection = useCallback(async (sourceId: string, targetId: string) => {
+  const submitConnection = useCallback(async (
+    sourceId: string,
+    targetId: string,
+    _sourceHandle?: string | null,
+    targetHandle?: string | null,
+  ) => {
     if (connectInFlight.current || mutationBlockedRef.current) return
     connectInFlight.current = true
     setConnectSubmitting(true)
     const ownerProjectId = projectId
     setError('')
     try {
-      const receipt = await api.connect(sourceId, targetId, ownerProjectId)
+      const target = (snapshotRef.current.nodes ?? []).find((node) => node.id === targetId)
+      const edgeRole = target ? parseTargetHandleRole(target.type, targetHandle) : EdgeRole.EdgeRoleDefault
+      const receipt = edgeRole !== EdgeRole.EdgeRoleDefault && api.connectSlot
+        ? await api.connectSlot({
+            projectId: ownerProjectId,
+            sourceNodeId: sourceId,
+            sourcePort: 'default',
+            targetNodeId: targetId,
+            edgeRole,
+          })
+        : await api.connect(sourceId, targetId, ownerProjectId)
       if (currentProjectId.current !== ownerProjectId || receipt.projectId !== ownerProjectId) return
       await syncMutation(receipt, '连接')
     } catch (failure) {
@@ -235,7 +267,7 @@ export function useCanvasRelations({
       connectInFlight.current = false
       setConnectSubmitting(false)
     }
-  }, [api, currentProjectId, mutationBlockedRef, projectId, setError, syncMutation])
+  }, [api, currentProjectId, mutationBlockedRef, projectId, setError, snapshotRef, syncMutation])
 
   const requestConnectionEdit = useCallback((intent: DisconnectIntent) => {
     if (mutationBlockedRef.current) return
