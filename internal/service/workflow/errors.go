@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	ErrNodeNotFound             = errors.New("NODE_NOT_FOUND")
+	ErrNodeNotFound             = port.ErrNodeNotFound
 	ErrEdgeNotFound             = errors.New("EDGE_NOT_FOUND")
 	ErrProtectedEdge            = errors.New("PROTECTED_EDGE")
 	ErrEdgeConflict             = errors.New("EDGE_CONFLICT")
@@ -20,14 +20,14 @@ var (
 	ErrSelfConnect              = errors.New("SELF_CONNECT")
 	ErrCycleDetected            = errors.New("CYCLE_DETECTED")
 	ErrNotInChain               = errors.New("NOT_IN_CHAIN")
-	ErrCandidateInvalid         = errors.New("CANDIDATE_INVALID")
+	ErrCandidateInvalid         = port.ErrCandidateInvalid
 	ErrScriptVersionNotFound    = errors.New("SCRIPT_VERSION_NOT_FOUND")
-	ErrSourceVersionNotFound    = errors.New("SOURCE_VERSION_NOT_FOUND")
-	ErrScriptVersionCorrupt     = errors.New("SCRIPT_VERSION_CORRUPT")
+	ErrSourceVersionNotFound    = port.ErrSourceVersionNotFound
+	ErrScriptVersionCorrupt     = port.ErrScriptVersionCorrupt
 	ErrUnknownNodeType          = errors.New("UNKNOWN_NODE_TYPE")
 	ErrInvalidPosition          = errors.New("INVALID_POSITION")
 	ErrInvalidNodeSize          = errors.New("INVALID_NODE_SIZE")
-	ErrInvalidInput             = errors.New("INVALID_INPUT")
+	ErrInvalidInput             = port.ErrInvalidInput
 	ErrPendingNotFound          = port.ErrPendingNotFound
 	ErrPendingAlreadyApplied    = errors.New("PENDING_ALREADY_APPLIED")
 	ErrPendingNotApplicable     = errors.New("PENDING_NOT_APPLICABLE")
@@ -39,7 +39,7 @@ var (
 	ErrRequestIDConflict        = errors.New("REQUEST_ID_CONFLICT")
 	ErrParamsChanged            = errors.New("PARAMS_CHANGED")
 	ErrContextChanged           = errors.New("CONTEXT_CHANGED")
-	ErrNodeKindMismatch         = errors.New("NODE_KIND_MISMATCH")
+	ErrNodeKindMismatch         = port.ErrNodeKindMismatch
 	ErrOutputKindMismatch       = errors.New("OUTPUT_KIND_MISMATCH")
 	ErrOutputVersionConflict    = errors.New("OUTPUT_VERSION_CONFLICT")
 	ErrRunResultConflict        = errors.New("RUN_RESULT_CONFLICT")
@@ -47,5 +47,5 @@ var (
 	ErrPendingStoreUnavailable  = errors.New("PENDING_STORE_UNAVAILABLE")
 	ErrArtifactStoreUnavailable = errors.New("ARTIFACT_STORE_UNAVAILABLE")
 	ErrContextHasherUnavailable = errors.New("CONTEXT_HASHER_UNAVAILABLE")
-	ErrProjectChanged           = errors.New("PROJECT_CHANGED")
+	ErrProjectChanged           = port.ErrProjectChanged
 )

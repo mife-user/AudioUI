@@ -37,6 +37,10 @@ export function Disconnect(edgeID: string, projectID: string): $CancellablePromi
     return $Call.ByID(3688814037, edgeID, projectID);
 }
 
+export function GetNodeAssetVersion(nodeID: string, version: number, projectID: string): $CancellablePromise<entity$0.AssetVersionDetail> {
+    return $Call.ByID(1378135697, nodeID, version, projectID);
+}
+
 export function GetPending(id: string, projectID: string): $CancellablePromise<entity$0.PendingDetail> {
     return $Call.ByID(395943744, id, projectID);
 }

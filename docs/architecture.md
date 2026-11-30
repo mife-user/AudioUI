@@ -4,9 +4,9 @@
 
 > **U21～U24 状态**：U21 底部链路收纳、U22 工程作用域目标端原子重连、U23 箭头拖拽与关系浮层均已通过用户验收。U24 已移除旧来源替换 API/实现及顶部连接入口和自动输入关系栏；Go/前端全量测试、类型检查、lint、令牌检查及离线 Wails 构建通过，用户于 2026-11-15 确认 AC-U-63～65 页面验收通过。当前普通新增边只新增输入，已有边只通过目标端重连改接；断开及 Script 固定版本由线身浮层提供，不迁移工作区。
 
-## RM-020 混合视频生成与一键成片目标架构（草案，V1-1/V1-2 底座已实现待验收）
+## RM-020 混合视频生成与一键成片目标架构（草案，V1-1/V1-2 已验收，V1-3 后端闭环待验收）
 
-> **状态**：草案（用户已确认 5 项核心架构方向及 `V1-1` v6 持久化字段契约；`V1-1` 工程格式 v6 多模态图领域/持久化/Workflow 槽位命令与快照校验已完成代码实现与离线自检，**待用户验收**，见 [V1-1 自检证据](dev/evidence/v1-1-multimodal-graph-v6.md)；按用户指令推进的 `V1-2` 流式 `MediaArtifactStore`、`infra/ffmpeg` 探测/抽帧封装、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展已完成代码与离线自检，**待用户验收**，见 [V1-2 自检证据](dev/evidence/v1-2-media-cas-ffmpeg.md)）。除 `V1-1`、`V1-2` 底座外，以下 `V1-3～V4` 异步生成节点/渲染/合成模块尚未创建实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+> **状态**：草案（用户已确认 5 项核心架构方向、v6 持久化字段契约及 Seedance 模型参数白名单；`V1-1` 与 `V1-2` 已于 2026-11-29 通过用户验收，分别见 [V1-1 自检证据](dev/evidence/v1-1-multimodal-graph-v6.md) 与 [V1-2 自检证据](dev/evidence/v1-2-media-cas-ffmpeg.md)；`V1-3` `VideoProvider`/Seedance 适配、Windows DPAPI `secrets.dpapi`、`media_tasks` 异步状态机与恢复、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端命令已完成代码与离线自检、**待用户验收**，见 [V1-3 自检证据](dev/evidence/v1-3-seedance-mediagen.md)）。除 `V1-1～V1-3` 后端闭环外，`V1-4` 前端多模态 UI 与 `V2～V4` 音频/合成/分镜模块尚未实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 ```text
 presentation  React 画布（新增 image / image_gen / audio / video_gen / video_compose / storyboard 节点视图）
@@ -389,9 +389,9 @@ main.go                    # Wails 入口 + agent-host 模式
 internal/
   agenthost/               # Windows stdio 代理、Job Object
   domain/{entity,valueobject,event,port}
-  service/{project,workflow,run,context,render,media,system,permission}
+  service/{project,workflow,run,context,render,media,mediagen,system,permission}
   handler/
-  infra/{persistence,agent/{claudecli,mcp},media,renderer,eventbus,paths,environment,logging,winmsg,workspace,audit}
+  infra/{persistence,agent/{claudecli,mcp},media,mediagen/seedance,secrets,ffmpeg,renderer,eventbus,paths,environment,logging,winmsg,workspace,audit}
   app/
 frontend/
   src/{canvas,nodes,engine,stores,api,ui,hooks,styles}

@@ -171,6 +171,36 @@ func validateParams(params entity.NodeParams) error {
 	if params.CandidateCount < 0 {
 		return fmt.Errorf("%w: candidateCount must not be negative", ErrInvalidInput)
 	}
+	if params.VideoGen != nil {
+		vg := params.VideoGen
+		if vg.Provider != "" && vg.Provider != valueobject.ProviderSeedance {
+			return fmt.Errorf("%w: unsupported video provider %q", ErrInvalidInput, vg.Provider)
+		}
+		if vg.Resolution != "" && !vg.Resolution.Valid() {
+			return fmt.Errorf("%w: invalid video resolution %q", ErrInvalidInput, vg.Resolution)
+		}
+		if vg.AspectRatio != "" && !vg.AspectRatio.Valid() {
+			return fmt.Errorf("%w: invalid video aspectRatio %q", ErrInvalidInput, vg.AspectRatio)
+		}
+		if vg.DurationSec != 0 && vg.DurationSec != -1 && (vg.DurationSec < 4 || vg.DurationSec > 30) {
+			return fmt.Errorf("%w: video durationSec must be 0, -1, or within [4, 30]", ErrInvalidInput)
+		}
+	}
+	if params.Image != nil {
+		img := params.Image
+		if img.Mode != "" && !img.Mode.Valid() {
+			return fmt.Errorf("%w: invalid image mode %q", ErrInvalidInput, img.Mode)
+		}
+		if img.ExtractMode != "" && !img.ExtractMode.Valid() {
+			return fmt.Errorf("%w: invalid image extractMode %q", ErrInvalidInput, img.ExtractMode)
+		}
+		if img.AtMs < 0 {
+			return fmt.Errorf("%w: image atMs must not be negative", ErrInvalidInput)
+		}
+		if img.Format != "" && !img.Format.Normalize().Valid() {
+			return fmt.Errorf("%w: invalid image format %q", ErrInvalidInput, img.Format)
+		}
+	}
 	return nil
 }
 

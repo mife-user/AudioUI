@@ -16,12 +16,32 @@ export interface AssetVersion {
     "taskId"?: string;
 }
 
+/**
+ * AssetVersionDetail returns the verified Manifest JSON for a multimodal node version.
+ */
+export interface AssetVersionDetail {
+    "nodeId": string;
+    "nodeType": valueobject$0.NodeType;
+    "version": AssetVersion;
+    "kind": valueobject$0.OutputKind;
+    "payload": string;
+}
+
 export interface CandidateSource {
     "topicNodeId": string;
     "round": number;
     "artifactId": string;
     "index": number;
     "runId": string;
+}
+
+/**
+ * ChainTailFrameResult returns the updated project and newly created image/video_gen nodes.
+ */
+export interface ChainTailFrameResult {
+    "project": Project;
+    "imageNode": Node;
+    "nextVideoNode"?: Node | null;
 }
 
 export interface Edge {
@@ -43,6 +63,97 @@ export interface GraphMutationReceipt {
     "projectId": string;
     "projectRevision": number;
     "nodeId": string;
+}
+
+/**
+ * ImageNodeParams holds deterministic configuration for an image node.
+ */
+export interface ImageNodeParams {
+    "mode"?: valueobject$0.ImageSourceMode;
+    "extractMode"?: valueobject$0.FrameExtractMode;
+    "atMs"?: number;
+    "format"?: valueobject$0.FrameImageFormat;
+}
+
+/**
+ * MediaTask is the persisted detail record under media_tasks/<taskId>.json.
+ */
+export interface MediaTask {
+    "id": string;
+    "projectId": string;
+    "nodeId": string;
+    "nodeType": valueobject$0.NodeType;
+    "provider": string;
+    "model": string;
+    "providerTaskId"?: string;
+    "status": valueobject$0.MediaTaskStatus;
+    "assetVersion"?: number;
+    "manifestId"?: string;
+    "mediaArtifactId"?: string;
+    "errorCode"?: string;
+    "error"?: string;
+    "createdAt": string;
+    "updatedAt": string;
+    "finishedAt"?: string;
+    "inputSnapshot"?: MultimodalInputSnapshot | null;
+    "spec": VideoGenSpec;
+    "downloadUrl"?: string;
+}
+
+/**
+ * MediaTaskSummary is the lightweight index entry stored in media_tasks.json.
+ */
+export interface MediaTaskSummary {
+    "id": string;
+    "projectId": string;
+    "nodeId": string;
+    "nodeType": valueobject$0.NodeType;
+    "provider": string;
+    "model": string;
+    "providerTaskId"?: string;
+    "status": valueobject$0.MediaTaskStatus;
+    "assetVersion"?: number;
+    "manifestId"?: string;
+    "mediaArtifactId"?: string;
+    "errorCode"?: string;
+    "error"?: string;
+    "createdAt": string;
+    "updatedAt": string;
+    "finishedAt"?: string;
+}
+
+/**
+ * MultimodalInputSnapshot freezes the direct upstream nodes, edges, and
+ * resolved slot bindings required to execute or inspect a multimodal node.
+ */
+export interface MultimodalInputSnapshot {
+    "version": number;
+    "projectVersion": number;
+    "projectId": string;
+    "projectRevision": number;
+    "targetNodeId": string;
+    "targetType": valueobject$0.NodeType;
+    "inputNodes": Node[] | null;
+    "inputEdges": Edge[] | null;
+    "bindings": MultimodalSlotBinding[] | null;
+}
+
+/**
+ * MultimodalSlotBinding freezes one selected incoming connection for a
+ * multimodal node, including its slot role, order, source version, and
+ * resolved immutable artifact or prompt instruction.
+ */
+export interface MultimodalSlotBinding {
+    "edgeId": string;
+    "sourceNodeId": string;
+    "sourcePort": string;
+    "sourceType": valueobject$0.NodeType;
+    "edgeRole": valueobject$0.EdgeRole;
+    "order": number;
+    "sourceVersion"?: number;
+    "candidateIndex"?: number | null;
+    "artifactId"?: string;
+    "instruction"?: string;
 }
 
 export interface Node {
@@ -84,6 +195,8 @@ export interface NodeParams {
     "instruction"?: string;
     "outputKind"?: valueobject$0.OutputKind;
     "constraints"?: NodeConstraints | null;
+    "videoGen"?: VideoGenParams | null;
+    "image"?: ImageNodeParams | null;
 }
 
 export interface NodeSize {
@@ -359,6 +472,68 @@ export interface TopicCandidate {
     "title": string;
     "angle": string;
     "hook": string;
+}
+
+/**
+ * VideoGenParams holds user-configured generation parameters for a video_gen node.
+ */
+export interface VideoGenParams {
+    "provider"?: string;
+    "model"?: string;
+    "resolution"?: valueobject$0.VideoResolution;
+    "aspectRatio"?: valueobject$0.VideoAspectRatio;
+    "durationSec"?: number;
+    "seed"?: number | null;
+    "generateAudio"?: boolean;
+    "watermark"?: boolean;
+}
+
+/**
+ * VideoGenPreview presents resolved model, parameters, credential presence, and
+ * slot bindings before committing a paid remote video generation task.
+ */
+export interface VideoGenPreview {
+    "nodeId": string;
+    "provider": string;
+    "model": string;
+    "modelDisplayName": string;
+    "credentialConfigured": boolean;
+    "prompt": string;
+    "resolution": valueobject$0.VideoResolution;
+    "aspectRatio": valueobject$0.VideoAspectRatio;
+    "durationSec": number;
+    "seed"?: number | null;
+    "generateAudio": boolean;
+    "watermark": boolean;
+    "slots": VideoGenSlotPreview[] | null;
+    "capabilities": valueobject$0.VideoProviderCapabilities;
+}
+
+/**
+ * VideoGenSlotPreview summarizes a single resolved input slot for pre-run UI confirmation.
+ */
+export interface VideoGenSlotPreview {
+    "edgeId": string;
+    "sourceNodeId": string;
+    "sourceType": valueobject$0.NodeType;
+    "edgeRole": valueobject$0.EdgeRole;
+    "sourceVersion"?: number;
+    "summary": string;
+}
+
+/**
+ * VideoGenSpec freezes the normalized generation request parameters for a task.
+ */
+export interface VideoGenSpec {
+    "provider": string;
+    "model": string;
+    "prompt": string;
+    "resolution": valueobject$0.VideoResolution;
+    "aspectRatio": valueobject$0.VideoAspectRatio;
+    "durationSec": number;
+    "seed"?: number | null;
+    "generateAudio"?: boolean;
+    "watermark"?: boolean;
 }
 
 /**

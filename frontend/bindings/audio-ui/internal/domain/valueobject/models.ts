@@ -47,6 +47,65 @@ export enum EdgeRole {
 };
 
 /**
+ * FrameExtractMode selects whether frame extraction targets a timestamp or tail frame.
+ */
+export enum FrameExtractMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    FrameExtractAtMs = "at_ms",
+    FrameExtractLast = "last",
+};
+
+/**
+ * FrameImageFormat restricts extracted frame image encodings.
+ */
+export enum FrameImageFormat {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    FrameFormatPNG = "png",
+    FrameFormatJPEG = "jpg",
+    FrameFormatWebP = "webp",
+};
+
+/**
+ * ImageSourceMode distinguishes local image imports from extracted video frames.
+ */
+export enum ImageSourceMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ImageSourceLocalImport = "local_import",
+    ImageSourceExtractFrame = "extract_frame",
+};
+
+/**
+ * MediaTaskStatus tracks the asynchronous lifecycle of a remote media generation task.
+ */
+export enum MediaTaskStatus {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    MediaTaskSubmitting = "submitting",
+    MediaTaskQueued = "queued",
+    MediaTaskRunning = "running",
+    MediaTaskDownloading = "downloading",
+    MediaTaskVerifying = "verifying",
+    MediaTaskSucceeded = "succeeded",
+    MediaTaskFailed = "failed",
+    MediaTaskCanceled = "canceled",
+};
+
+/**
  * NodeType is the set of node types supported by the workflow graph.
  */
 export enum NodeType {
@@ -80,6 +139,8 @@ export enum OutputKind {
     OutputKindTopics = "topics",
     OutputKindScript = "script",
     OutputKindSceneDSL = "scene_dsl",
+    OutputKindImageAsset = "image_asset",
+    OutputKindVideoAsset = "video_asset",
 };
 
 /**
@@ -120,6 +181,16 @@ export enum PermissionTier {
     PermissionHardDeny = "hard_deny",
 };
 
+/**
+ * ProviderCredentialStatus exposes masked credential presence without ever leaking raw keys.
+ */
+export interface ProviderCredentialStatus {
+    "provider": string;
+    "configured": boolean;
+    "maskedHint"?: string;
+    "updatedAt"?: string;
+}
+
 export interface QuestionRequest {
     "id": string;
     "question": string;
@@ -144,6 +215,18 @@ export enum RunStatus {
     RunInterrupted = "interrupted",
     RunImported = "imported",
 };
+
+/**
+ * SeedanceModelSpec describes a whitelisted Seedance model or custom Ark endpoint.
+ */
+export interface SeedanceModelSpec {
+    "id": string;
+    "displayName": string;
+    "defaultResolution": VideoResolution;
+    "defaultDurationSec": number;
+    "isEndpoint"?: boolean;
+    "capabilities": VideoProviderCapabilities;
+}
 
 export enum SessionState {
     /**
@@ -180,4 +263,57 @@ export enum TranscriptKind {
 
     TranscriptMessage = "message",
     TranscriptTool = "tool",
+};
+
+/**
+ * VideoAspectRatio enumerates supported Seedance output aspect ratios.
+ */
+export enum VideoAspectRatio {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    VideoRatio16x9 = "16:9",
+    VideoRatio9x16 = "9:16",
+    VideoRatio1x1 = "1:1",
+    VideoRatio4x3 = "4:3",
+    VideoRatio3x4 = "3:4",
+    VideoRatio21x9 = "21:9",
+    VideoRatioAdaptive = "adaptive",
+};
+
+/**
+ * VideoProviderCapabilities declares model-level multimodal capabilities.
+ */
+export interface VideoProviderCapabilities {
+    "textToVideo": boolean;
+    "firstFrame": boolean;
+    "firstLastFrame": boolean;
+    "multiReferenceImages": boolean;
+    "maxReferenceImages": number;
+    "allowFrameWithReferenceImages": boolean;
+    "referenceAudio": boolean;
+    "referenceVideo": boolean;
+    "supportedResolutions": VideoResolution[] | null;
+    "supportedAspectRatios": VideoAspectRatio[] | null;
+    "minDurationSec": number;
+    "maxDurationSec": number;
+    "supportsAutoDuration": boolean;
+    "supportsGenerateAudio": boolean;
+}
+
+/**
+ * VideoResolution enumerates supported Seedance output resolutions.
+ */
+export enum VideoResolution {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    VideoResolution480p = "480p",
+    VideoResolution720p = "720p",
+    VideoResolution1080p = "1080p",
+    VideoResolution4K = "4k",
 };

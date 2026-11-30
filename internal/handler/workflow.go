@@ -401,3 +401,17 @@ func (h *WorkflowService) GetScriptVersion(nodeID string, version int, projectID
 	defer cancel()
 	return h.service.GetScriptVersion(ctx, nodeID, version, projectID)
 }
+
+func (h *WorkflowService) GetNodeAssetVersion(nodeID string, version int, projectID string) (entity.AssetVersionDetail, error) {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" {
+		return entity.AssetVersionDetail{}, errors.New("节点 ID 不能为空")
+	}
+	projectID, err := requireProjectID(projectID)
+	if err != nil {
+		return entity.AssetVersionDetail{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return h.service.GetNodeAssetVersion(ctx, nodeID, version, projectID)
+}

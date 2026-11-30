@@ -14,6 +14,7 @@ import (
 	"audio-ui/internal/infra/logging"
 	"audio-ui/internal/infra/paths"
 	"audio-ui/internal/infra/winmsg"
+	"audio-ui/internal/service/mediagen"
 	"audio-ui/internal/service/project"
 	"audio-ui/internal/service/system"
 
@@ -98,6 +99,8 @@ func Run(cfg Config) int {
 	var pendingFocus atomic.Bool
 	var agentComponents *agentSetup
 	var runComponents *runSetup
+	var mediaGenComponents *mediaGenSetup
+	var mediaGenRef atomic.Pointer[mediagen.Service]
 
 	// Acquire the single-instance lock before project initialization or recovery
 	// can mutate run data. SDK CLI version probes may launch this executable too.
@@ -127,6 +130,9 @@ func Run(cfg Config) int {
 			winmsg.Error("AudioUI 运行错误", err.Error())
 		},
 		OnShutdown: func() {
+			if mediaGenComponents != nil && mediaGenComponents.service != nil {
+				mediaGenComponents.service.Close()
+			}
 			if runComponents != nil {
 				if runComponents.manager != nil {
 					runComponents.manager.Close()
@@ -141,7 +147,12 @@ func Run(cfg Config) int {
 		},
 	})
 
-	projectSetup := newProjectSetup(layout, logger.Zap, workspaceCoordinator.ProjectChanged)
+	projectSetup := newProjectSetup(layout, logger.Zap, func(projectID string, revision int64) {
+		workspaceCoordinator.ProjectChanged(projectID, revision)
+		if svc := mediaGenRef.Load(); svc != nil {
+			svc.TriggerResumeProjectAsync(projectID)
+		}
+	})
 	workflowSetup := newWorkflowSetup(layout, projectSetup.service, workspaceCoordinator.WorkflowChanged)
 	if activeProject, err := projectSetup.service.Current(context.Background()); err == nil {
 		workspaceCoordinator.Initialize(activeProject.ID, activeProject.Revision)
@@ -158,6 +169,16 @@ func Run(cfg Config) int {
 		winmsg.Error("AudioUI 启动失败", "运行管理初始化失败: "+err.Error())
 		return 1
 	}
+	mediaGenComponents, err = newMediaGenSetup(layout, logger.Zap, bus, projectSetup.service, workflowSetup.service)
+	if err != nil {
+		logger.Zap.Error("mediagen setup failed", zap.Error(err))
+		winmsg.Error("AudioUI 启动失败", "媒体生成初始化失败: "+err.Error())
+		return 1
+	}
+	mediaGenRef.Store(mediaGenComponents.service)
+	projectSetup.service.SetRunActiveCheck(func() bool {
+		return runComponents.manager.IsBusy() || mediaGenComponents.service.HasActiveTasks()
+	})
 	workspaceHandler := handler.NewWorkspaceService(workflowSetup.service, runComponents.manager, workspaceCoordinator)
 
 	for _, service := range []application.Service{
@@ -167,6 +188,7 @@ func Run(cfg Config) int {
 		application.NewService(agentComponents.handler),
 		application.NewService(runComponents.handler),
 		application.NewService(workspaceHandler),
+		application.NewService(mediaGenComponents.handler),
 	} {
 		app.RegisterService(service)
 	}

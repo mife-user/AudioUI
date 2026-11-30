@@ -2,7 +2,7 @@
 
 本地运行的、以节点图编排的 AI 视频生产工作台：基于 Go v6 多模态显式边 DAG 与本地 Agent/MCP 运行时，目标是在一张无限画布上结合**生成式视频节点（如 Seedance）、配音与时间戳对齐、Web 声明式帧组件合成与自检闭环**，直接在工作台内一键输出完整 MP4 成片。
 
-> **当前状态**：M0、M1 已验收，M2 已于 2026-11-08 通过用户整体验收；M2 后工作台交互优化（U1～U7、U9、U10～U25 已通过用户验收；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及前后端代码质量专项 Q-0～Q-7 已通过验收（专项出口完成）；RM-020 `V1-1`（工程格式 v6 多模态图模型）与按用户指令推进的 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 底座与隔离自检）已完成代码与离线自检、**均待用户验收**，`V1-3` 及后续尚未开始。以[路线图](docs/dev/roadmap.md)为准。
+> **当前状态**：M0、M1 已验收，M2 已于 2026-11-08 通过用户整体验收；M2 后工作台交互优化（U1～U7、U9、U10～U25 已通过用户验收；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及前后端代码质量专项 Q-0～Q-7 已通过验收（专项出口完成）；RM-020 `V1-1`（工程格式 v6 多模态图模型）与 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 底座与隔离自检）**已于 2026-11-29 通过用户验收**，`V1-3`（Seedance 异步生成、DPAPI 凭据、重启恢复及 `image` 本地导入/抽尾帧接续后端闭环）已完成代码与离线自检、**待用户验收**，`V1-4` 前端 UI 及后续尚未开始。以[路线图](docs/dev/roadmap.md)为准。
 > **平台**：Windows 11 · 绿色版单 exe · 应用数据落在 exe 目录（Agent 自身凭据除外）。
 > **范围**：RM-018 本地脚本子范围已纳入并验收；RM-019 云端待评估；RM-020 视频生成方案草案见[混合视频生成工作台方案](docs/plans/active/video-generation-workbench-plan.md)（待评审）。
 
@@ -44,9 +44,9 @@ AudioUI/
 ├── build/                  # Wails 构建资产
 ├── internal/
 │   ├── domain/             # 值对象与端口
-│   ├── service/            # 应用服务
+│   ├── service/            # 应用服务（含 workflow / mediagen 等）
 │   ├── handler/            # Wails 绑定
-│   ├── infra/              # 路径、环境探测、FFmpeg、日志、Agent 适配/MCP
+│   ├── infra/              # 路径、环境探测、FFmpeg、DPAPI 凭据、Seedance、日志、Agent 适配/MCP
 │   ├── agenthost/          # Windows CLI stdio host
 │   └── app/                # 生命周期、窗口、单实例、自检、Agent 组装
 ├── frontend/               # React + Vite

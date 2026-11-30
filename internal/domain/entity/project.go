@@ -76,6 +76,28 @@ type NodeParams struct {
 	Instruction    string                 `json:"instruction,omitempty"`
 	OutputKind     valueobject.OutputKind `json:"outputKind,omitempty"`
 	Constraints    *NodeConstraints       `json:"constraints,omitempty"`
+	VideoGen       *VideoGenParams        `json:"videoGen,omitempty"`
+	Image          *ImageNodeParams       `json:"image,omitempty"`
+}
+
+// VideoGenParams holds user-configured generation parameters for a video_gen node.
+type VideoGenParams struct {
+	Provider      string                       `json:"provider,omitempty"`
+	Model         string                       `json:"model,omitempty"`
+	Resolution    valueobject.VideoResolution  `json:"resolution,omitempty"`
+	AspectRatio   valueobject.VideoAspectRatio `json:"aspectRatio,omitempty"`
+	DurationSec   int                          `json:"durationSec,omitempty"`
+	Seed          *int64                       `json:"seed,omitempty"`
+	GenerateAudio bool                         `json:"generateAudio,omitempty"`
+	Watermark     bool                         `json:"watermark,omitempty"`
+}
+
+// ImageNodeParams holds deterministic configuration for an image node.
+type ImageNodeParams struct {
+	Mode        valueobject.ImageSourceMode  `json:"mode,omitempty"`
+	ExtractMode valueobject.FrameExtractMode `json:"extractMode,omitempty"`
+	AtMs        int64                        `json:"atMs,omitempty"`
+	Format      valueobject.FrameImageFormat `json:"format,omitempty"`
 }
 
 // Round is one applied output of a node. Rounds reference immutable
@@ -251,6 +273,18 @@ func (n Node) Clone() Node {
 	if n.Params.Constraints != nil {
 		constraints := *n.Params.Constraints
 		clone.Params.Constraints = &constraints
+	}
+	if n.Params.VideoGen != nil {
+		vg := *n.Params.VideoGen
+		if n.Params.VideoGen.Seed != nil {
+			seed := *n.Params.VideoGen.Seed
+			vg.Seed = &seed
+		}
+		clone.Params.VideoGen = &vg
+	}
+	if n.Params.Image != nil {
+		img := *n.Params.Image
+		clone.Params.Image = &img
 	}
 	clone.Rounds = append([]Round(nil), n.Rounds...)
 	return clone

@@ -29,4 +29,7 @@ var (
 	ErrArtifactBinaryNotReadable  = port.ErrArtifactBinaryNotReadable
 	ErrArtifactInvalid            = errors.New("ARTIFACT_INVALID")
 	ErrMediaTooLarge              = port.ErrMediaTooLarge
+	ErrCorruptMediaTasks          = errors.New("MEDIA_TASKS_CORRUPT")
+	ErrInvalidMediaTask           = errors.New("MEDIA_TASK_INVALID")
+	ErrMediaTaskNotFound          = port.ErrMediaTaskNotFound
 )
