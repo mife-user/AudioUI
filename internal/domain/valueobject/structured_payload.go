@@ -31,6 +31,10 @@ func ValidateStructuredPayload(kind OutputKind, payload []byte) error {
 		return validateTopics(object)
 	case OutputKindScript:
 		return validateScript(object)
+	case OutputKindImageAsset:
+		return validateImageAssetManifest(object)
+	case OutputKindVideoAsset:
+		return validateVideoAssetManifest(object)
 	default:
 		return fmt.Errorf("%w: %q", ErrOutputKindInvalid, kind)
 	}
@@ -107,4 +111,113 @@ func validateScript(object map[string]any) error {
 		}
 	}
 	return nil
+}
+
+func validateImageAssetManifest(object map[string]any) error {
+	if err := requireManifestHeader(object, OutputKindImageAsset); err != nil {
+		return err
+	}
+	for _, key := range []string{"mediaArtifactId", "format", "mimeType", "createdAt"} {
+		if err := requireNonEmptyStringField(object, key); err != nil {
+			return err
+		}
+	}
+	modeRaw, err := requireNonEmptyStringFieldValue(object, "sourceMode")
+	if err != nil {
+		return err
+	}
+	mode := ImageSourceMode(modeRaw)
+	if !mode.Valid() {
+		return fmt.Errorf("%w: invalid sourceMode %q", ErrSchemaInvalid, modeRaw)
+	}
+	if _, err := requirePositiveInt64Field(object, "width"); err != nil {
+		return err
+	}
+	if _, err := requirePositiveInt64Field(object, "height"); err != nil {
+		return err
+	}
+	if _, err := requirePositiveInt64Field(object, "sizeBytes"); err != nil {
+		return err
+	}
+	if mode == ImageSourceExtractFrame {
+		for _, key := range []string{"sourceNodeId", "sourceVideoAssetId", "extractMode"} {
+			if err := requireNonEmptyStringField(object, key); err != nil {
+				return err
+			}
+		}
+		if _, err := requirePositiveInt64Field(object, "sourceVideoVersion"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateVideoAssetManifest(object map[string]any) error {
+	if err := requireManifestHeader(object, OutputKindVideoAsset); err != nil {
+		return err
+	}
+	for _, key := range []string{"mediaArtifactId", "provider", "model", "providerTaskId", "taskId", "prompt", "resolution", "aspectRatio", "createdAt"} {
+		if err := requireNonEmptyStringField(object, key); err != nil {
+			return err
+		}
+	}
+	if _, ok := object["requestedDurationSec"].(json.Number); !ok {
+		return fmt.Errorf("%w: requestedDurationSec must be a number", ErrSchemaInvalid)
+	}
+	stream, ok := object["stream"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: stream must be an object", ErrSchemaInvalid)
+	}
+	video, ok := stream["video"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: stream.video must be an object", ErrSchemaInvalid)
+	}
+	if _, err := requirePositiveInt64Field(video, "width"); err != nil {
+		return fmt.Errorf("%w: stream.video.%v", ErrSchemaInvalid, err)
+	}
+	if _, err := requirePositiveInt64Field(video, "height"); err != nil {
+		return fmt.Errorf("%w: stream.video.%v", ErrSchemaInvalid, err)
+	}
+	return nil
+}
+
+func requireManifestHeader(object map[string]any, expectedKind OutputKind) error {
+	verNum, ok := object["schemaVersion"].(json.Number)
+	if !ok {
+		return fmt.Errorf("%w: schemaVersion must be a number", ErrSchemaInvalid)
+	}
+	ver, err := verNum.Int64()
+	if err != nil || ver != 1 {
+		return fmt.Errorf("%w: schemaVersion must be 1", ErrSchemaInvalid)
+	}
+	kindVal, ok := object["kind"].(string)
+	if !ok || OutputKind(kindVal) != expectedKind {
+		return fmt.Errorf("%w: kind must be %q", ErrSchemaInvalid, expectedKind)
+	}
+	return nil
+}
+
+func requireNonEmptyStringField(object map[string]any, key string) error {
+	_, err := requireNonEmptyStringFieldValue(object, key)
+	return err
+}
+
+func requireNonEmptyStringFieldValue(object map[string]any, key string) (string, error) {
+	val, ok := object[key].(string)
+	if !ok || len(val) == 0 {
+		return "", fmt.Errorf("%w: %s must be a non-empty string", ErrSchemaInvalid, key)
+	}
+	return val, nil
+}
+
+func requirePositiveInt64Field(object map[string]any, key string) (int64, error) {
+	num, ok := object[key].(json.Number)
+	if !ok {
+		return 0, fmt.Errorf("%w: %s must be a number", ErrSchemaInvalid, key)
+	}
+	val, err := num.Int64()
+	if err != nil || val <= 0 {
+		return 0, fmt.Errorf("%w: %s must be > 0", ErrSchemaInvalid, key)
+	}
+	return val, nil
 }

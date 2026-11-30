@@ -7,7 +7,7 @@ import (
 )
 
 func TestValidateID(t *testing.T) {
-	valid := []string{"n_abc", "p_123", "pa_ff", "r_m1_import", "c_n_a"}
+	valid := []string{"n_abc", "p_123", "pa_ff", "r_m1_import", "c_n_a", "mt_123"}
 	for _, id := range valid {
 		if err := ValidateID(id); err != nil {
 			t.Fatalf("ValidateID(%q) error = %v", id, err)
@@ -25,22 +25,24 @@ func TestValidateID(t *testing.T) {
 }
 
 func TestNewIDUsesPrefixAndValidCharacters(t *testing.T) {
-	id, err := NewID(NodeIDPrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(id, NodeIDPrefix) {
-		t.Fatalf("id = %q, want prefix %q", id, NodeIDPrefix)
-	}
-	if err := ValidateID(id); err != nil {
-		t.Fatalf("generated id invalid: %v", err)
-	}
-	other, err := NewID(NodeIDPrefix)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if id == other {
-		t.Fatalf("generated duplicate id %q", id)
+	for _, prefix := range []string{NodeIDPrefix, MediaTaskIDPrefix} {
+		id, err := NewID(prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(id, prefix) {
+			t.Fatalf("id = %q, want prefix %q", id, prefix)
+		}
+		if err := ValidateID(id); err != nil {
+			t.Fatalf("generated id invalid: %v", err)
+		}
+		other, err := NewID(prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == other {
+			t.Fatalf("generated duplicate id %q", id)
+		}
 	}
 }
 

@@ -3,19 +3,28 @@
 
 export {
     EdgeRole,
+    FrameExtractMode,
+    FrameImageFormat,
+    ImageSourceMode,
+    MediaTaskStatus,
     NodeType,
     OutputKind,
     PendingStatus,
     PermissionTier,
     RunStatus,
     SessionState,
-    TranscriptKind
+    TranscriptKind,
+    VideoAspectRatio,
+    VideoResolution
 } from "./models.js";
 
 export type {
     AgentState,
     AppConfig,
     PermissionRequest,
+    ProviderCredentialStatus,
     QuestionRequest,
-    TranscriptItem
+    SeedanceModelSpec,
+    TranscriptItem,
+    VideoProviderCapabilities
 } from "./models.js";

@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	ProjectIDPrefix = "p_"
-	NodeIDPrefix    = "n_"
-	EdgeIDPrefix    = "e_"
-	RunIDPrefix     = "r_"
-	PendingIDPrefix = "pa_"
+	ProjectIDPrefix   = "p_"
+	NodeIDPrefix      = "n_"
+	EdgeIDPrefix      = "e_"
+	RunIDPrefix       = "r_"
+	PendingIDPrefix   = "pa_"
+	MediaTaskIDPrefix = "mt_"
 
 	MaxIDLength = 64
 )

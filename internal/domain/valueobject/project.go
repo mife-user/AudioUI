@@ -68,14 +68,16 @@ func (r EdgeRole) Valid() bool {
 type OutputKind string
 
 const (
-	OutputKindTopics   OutputKind = "topics"
-	OutputKindScript   OutputKind = "script"
-	OutputKindSceneDSL OutputKind = "scene_dsl"
+	OutputKindTopics     OutputKind = "topics"
+	OutputKindScript     OutputKind = "script"
+	OutputKindSceneDSL   OutputKind = "scene_dsl"
+	OutputKindImageAsset OutputKind = "image_asset"
+	OutputKindVideoAsset OutputKind = "video_asset"
 )
 
 func (k OutputKind) Valid() bool {
 	switch k {
-	case OutputKindTopics, OutputKindScript, OutputKindSceneDSL:
+	case OutputKindTopics, OutputKindScript, OutputKindSceneDSL, OutputKindImageAsset, OutputKindVideoAsset:
 		return true
 	default:
 		return false

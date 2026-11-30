@@ -15,6 +15,14 @@ func TestValidateStructuredPayload(t *testing.T) {
 	if err := ValidateStructuredPayload(OutputKindScript, validScript); err != nil {
 		t.Fatalf("valid script: %v", err)
 	}
+	validImageManifest := []byte(`{"schemaVersion":1,"kind":"image_asset","mediaArtifactId":"sha256:abc","sourceMode":"local_import","format":"png","mimeType":"image/png","width":1280,"height":720,"sizeBytes":1024,"createdAt":"2026-11-29T00:00:00Z"}`)
+	if err := ValidateStructuredPayload(OutputKindImageAsset, validImageManifest); err != nil {
+		t.Fatalf("valid image manifest: %v", err)
+	}
+	validVideoManifest := []byte(`{"schemaVersion":1,"kind":"video_asset","mediaArtifactId":"sha256:def","provider":"seedance","model":"doubao-seedance-1-5-pro-251215","providerTaskId":"cgt-1","taskId":"mt_1","prompt":"hello","resolution":"720p","aspectRatio":"16:9","requestedDurationSec":5,"stream":{"formatName":"mp4","durationMs":5000,"sizeBytes":4096,"video":{"codec":"h264","width":1280,"height":720,"durationMs":5000}},"createdAt":"2026-11-29T00:00:00Z"}`)
+	if err := ValidateStructuredPayload(OutputKindVideoAsset, validVideoManifest); err != nil {
+		t.Fatalf("valid video manifest: %v", err)
+	}
 	for _, test := range []struct {
 		kind    OutputKind
 		payload []byte
@@ -24,6 +32,8 @@ func TestValidateStructuredPayload(t *testing.T) {
 		{OutputKindScript, []byte(`{"title":"脚本","scenes":[{"narration":"旁白","duration":"1"}]}`)},
 		{OutputKindScript, []byte(`{"title":"脚本","scenes":[]}`)},
 		{OutputKindScript, []byte(`{"title":"脚本","scenes":[{"narration":"旁白","duration":1}]} {}`)},
+		{OutputKindImageAsset, []byte(`{"schemaVersion":1,"kind":"image_asset","mediaArtifactId":"sha256:abc","sourceMode":"extract_frame","format":"png","mimeType":"image/png","width":1280,"height":720,"sizeBytes":1024,"createdAt":"2026-11-29T00:00:00Z"}`)},
+		{OutputKindVideoAsset, []byte(`{"schemaVersion":1,"kind":"video_asset","mediaArtifactId":"sha256:def","provider":"seedance"}`)},
 	} {
 		if err := ValidateStructuredPayload(test.kind, test.payload); !errors.Is(err, ErrSchemaInvalid) {
 			t.Errorf("ValidateStructuredPayload(%s) error = %v, want SCHEMA_INVALID", test.kind, err)

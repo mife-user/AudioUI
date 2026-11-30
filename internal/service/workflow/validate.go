@@ -171,6 +171,18 @@ func validateParams(params entity.NodeParams) error {
 	if params.CandidateCount < 0 {
 		return fmt.Errorf("%w: candidateCount must not be negative", ErrInvalidInput)
 	}
+	if params.VideoGen != nil {
+		vg := params.VideoGen
+		if err := valueobject.ValidateVideoGenParams(vg.Provider, vg.Model, vg.Resolution, vg.AspectRatio, vg.DurationSec, vg.Seed); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		}
+	}
+	if params.Image != nil {
+		img := params.Image
+		if err := valueobject.ValidateImageNodeParams(img.Mode, img.ExtractMode, img.AtMs, img.Format); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		}
+	}
 	return nil
 }
 

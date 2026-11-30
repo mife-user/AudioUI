@@ -32,6 +32,19 @@ export interface CLIStatusDTO {
     "error": string;
 }
 
+export interface ChainTailFrameRequest {
+    "projectId": string;
+    "videoNodeId": string;
+    "sourceVideoVersion": number;
+    "extractMode": valueobject$0.FrameExtractMode;
+    "atMs": number;
+    "format": valueobject$0.FrameImageFormat;
+    "imageTitle"?: string;
+    "createNextVideoGen": boolean;
+    "nextVideoTitle"?: string;
+    "nextVideoParams"?: entity$0.NodeParams;
+}
+
 export interface ConnectRequest {
     "projectId": string;
     "sourceNodeId": string;
@@ -47,6 +60,20 @@ export interface EnvironmentDTO {
     "cli": CLIStatusDTO;
     "webview2": WebView2StatusDTO;
     "checkedAt": string;
+}
+
+export interface ExtractVideoFrameRequest {
+    "projectId": string;
+    "imageNodeId": string;
+    "extractMode": valueobject$0.FrameExtractMode;
+    "atMs": number;
+    "format": valueobject$0.FrameImageFormat;
+}
+
+export interface ImportLocalImageRequest {
+    "projectId": string;
+    "nodeId": string;
+    "sourcePath": string;
 }
 
 export interface LayoutDTO {
@@ -65,12 +92,29 @@ export interface LogEntryDTO {
     "message": string;
 }
 
+export interface PreviewVideoGenRequest {
+    "projectId": string;
+    "nodeId": string;
+    "selectedEdgeIds"?: string[] | null;
+}
+
 export interface ReconnectTargetRequest {
     "projectId": string;
     "expectedEdge": entity$0.Edge;
     "targetNodeId": string;
     "sourcePort"?: string;
     "edgeRole"?: valueobject$0.EdgeRole;
+}
+
+export interface SetProviderAPIKeyRequest {
+    "provider": string;
+    "apiKey": string;
+}
+
+export interface StartVideoGenRequest {
+    "projectId": string;
+    "nodeId": string;
+    "selectedEdgeIds"?: string[] | null;
 }
 
 export interface WebView2StatusDTO {

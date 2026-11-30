@@ -9,12 +9,13 @@ import (
 )
 
 type wailsEventBus struct {
-	mu               sync.Mutex
-	app              *application.App
-	pending          []valueobject.AgentEvent
-	pendingRuns      []valueobject.RunEvent
-	pendingWorkspace []valueobject.WorkspaceChanged
-	started          bool
+	mu                sync.Mutex
+	app               *application.App
+	pending           []valueobject.AgentEvent
+	pendingRuns       []valueobject.RunEvent
+	pendingWorkspace  []valueobject.WorkspaceChanged
+	pendingMediaTasks []valueobject.MediaTaskEvent
+	started           bool
 }
 
 func newWailsEventBus() *wailsEventBus {
@@ -33,10 +34,12 @@ func (b *wailsEventBus) Start() {
 		pending := b.pending
 		pendingRuns := b.pendingRuns
 		pendingWorkspace := b.pendingWorkspace
+		pendingMediaTasks := b.pendingMediaTasks
 		b.pending = nil
 		b.pendingRuns = nil
 		b.pendingWorkspace = nil
-		if len(pending) == 0 && len(pendingRuns) == 0 && len(pendingWorkspace) == 0 {
+		b.pendingMediaTasks = nil
+		if len(pending) == 0 && len(pendingRuns) == 0 && len(pendingWorkspace) == 0 && len(pendingMediaTasks) == 0 {
 			b.started = true
 			b.mu.Unlock()
 			return
@@ -50,6 +53,9 @@ func (b *wailsEventBus) Start() {
 		}
 		for _, event := range pendingWorkspace {
 			b.emitWorkspace(event)
+		}
+		for _, event := range pendingMediaTasks {
+			b.emitMediaTask(event)
 		}
 	}
 }
@@ -96,6 +102,20 @@ func (b *wailsEventBus) PublishWorkspace(event valueobject.WorkspaceChanged) {
 	b.emitWorkspace(event)
 }
 
+func (b *wailsEventBus) PublishMediaTask(event valueobject.MediaTaskEvent) {
+	b.mu.Lock()
+	if b.app == nil || !b.started {
+		b.pendingMediaTasks = append(b.pendingMediaTasks, event)
+		if len(b.pendingMediaTasks) > 1000 {
+			b.pendingMediaTasks = b.pendingMediaTasks[len(b.pendingMediaTasks)-1000:]
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+	b.emitMediaTask(event)
+}
+
 func (b *wailsEventBus) emit(event valueobject.AgentEvent) {
 	b.mu.Lock()
 	app := b.app
@@ -125,4 +145,14 @@ func (b *wailsEventBus) emitWorkspace(event valueobject.WorkspaceChanged) {
 		return
 	}
 	app.Event.Emit("workspace:changed", event)
+}
+
+func (b *wailsEventBus) emitMediaTask(event valueobject.MediaTaskEvent) {
+	b.mu.Lock()
+	app := b.app
+	b.mu.Unlock()
+	if app == nil {
+		return
+	}
+	app.Event.Emit("mediagen:task", event)
 }
