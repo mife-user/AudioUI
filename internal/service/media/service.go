@@ -23,6 +23,9 @@ type Options struct {
 	Secrets        port.SecretStore
 	TTSProviders   map[string]port.TTSProvider
 	Inspector      port.MediaInspector
+	WhisperAligner port.SpeechAligner
+	CloudAligner   port.SpeechAligner
+	SignalAnalyzer port.AudioSignalAnalyzer
 	Logf           func(format string, args ...any)
 }
 
@@ -85,7 +88,10 @@ func cleanStaleAudioTempDirs(cacheRoot string) {
 			continue
 		}
 		name := entry.Name()
-		if strings.HasPrefix(name, ".audio-tts-") || strings.HasPrefix(name, ".audio-import-") {
+		if strings.HasPrefix(name, ".audio-tts-") ||
+			strings.HasPrefix(name, ".audio-import-") ||
+			strings.HasPrefix(name, ".audio-realign-") ||
+			strings.HasPrefix(name, ".whisper-align-") {
 			_ = os.RemoveAll(filepath.Join(cacheRoot, name))
 		}
 	}

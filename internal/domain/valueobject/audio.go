@@ -18,6 +18,8 @@ const (
 	DefaultOpenAITTSBaseURL = "https://api.openai.com/v1"
 	DefaultOpenAITTSModel   = "tts-1"
 	DefaultOpenAITTSVoice   = "alloy"
+	DefaultOpenAIASRModel   = "whisper-1"
+	MaxCloudASRBytes        = 25 * 1024 * 1024
 	DefaultAudioSpeed       = 1.0
 	MinAudioSpeed           = 0.5
 	MaxAudioSpeed           = 2.0
@@ -344,6 +346,17 @@ func ValidateAudioNodeParams(
 				return fmt.Errorf("%w: openai_tts does not support pitchHz or volumePct adjustments", ErrAudioParamInvalid)
 			}
 		}
+	}
+	return nil
+}
+
+// ValidateAudioNodeExtraParams validates optional V2-2 cloud ASR overrides on an audio node.
+func ValidateAudioNodeExtraParams(asrModel, asrBaseURL string) error {
+	if trimmedModel := strings.TrimSpace(asrModel); trimmedModel != "" && !openAIModelPattern.MatchString(trimmedModel) {
+		return fmt.Errorf("%w: invalid openai_asr model %q", ErrAudioModelUnsupported, asrModel)
+	}
+	if _, err := ValidateAudioBaseURL(asrBaseURL); err != nil {
+		return err
 	}
 	return nil
 }

@@ -53,6 +53,16 @@ type FFmpegStatus struct {
 	Error       string
 }
 
+// WhisperStatus is the result of probing bundled tools/whisper CLI binaries and models.
+type WhisperStatus struct {
+	Installed  bool
+	Source     string
+	BinaryPath string
+	ModelPath  string
+	Version    string
+	Error      string
+}
+
 // EnvironmentInfo is the startup environment shown in the M0 self-check shell.
 type EnvironmentInfo struct {
 	Version   string
@@ -60,6 +70,7 @@ type EnvironmentInfo struct {
 	CLI       CLIStatus
 	WebView2  WebView2Status
 	FFmpeg    FFmpegStatus
+	Whisper   WhisperStatus
 	CheckedAt time.Time
 }
 

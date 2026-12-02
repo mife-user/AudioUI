@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AudioUI · RM-020 V2-2 音频节点、强制对齐、节拍时间轴与多供应商凭据原型</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0e11;
+      --bg-elev: #0c1216;
+      --panel: #101a1f;
+      --panel-2: #0b1216;
+      --border: #1e2a30;
+      --border-strong: #2a3f48;
+      --text: #dfe7ea;
+      --text-dim: #9fb2b9;
+      --muted: #6f828a;
+      --accent: #5ad1e6;
+      --accent-soft: rgba(90, 209, 230, .09);
+      --ok: #6fd3a4;
+      --ok-soft: rgba(111, 211, 164, .10);
+      --warn: #d8b27a;
+      --warn-soft: rgba(216, 178, 122, .10);
+      --danger: #d98a8a;
+      --danger-soft: rgba(217, 138, 138, .10);
+      --edge: #3d6b78;
+      --radius: 9px;
+      --radius-sm: 5px;
+      --font: "Inter", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      --mono: "JetBrains Mono", Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.5 var(--font);
+    }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    header.top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 52px;
+      padding: 10px 20px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; letter-spacing: .12em; color: var(--accent); }
+    .banner {
+      margin-left: auto;
+      padding: 4px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      font-size: 11px;
+    }
+    main { max-width: 1220px; margin: 0 auto; padding: 20px 20px 44px; }
+    .eyebrow { font: 600 10px/1.3 var(--mono); letter-spacing: .12em; color: var(--accent); text-transform: uppercase; }
+    .intro h1 { margin: 4px 0 6px; font-size: 20px; }
+    .intro p { margin: 0; color: var(--text-dim); }
+    nav.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 14px; }
+    nav.tabs button {
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--text-dim);
+    }
+    nav.tabs button[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    section.panel {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      padding: 18px;
+    }
+    section.panel[hidden] { display: none; }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(280px, .95fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel-2);
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    .node-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .badge {
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      font-size: 11px;
+      border: 1px solid var(--border-strong);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .badge.ok { color: var(--ok); background: var(--ok-soft); border-color: var(--ok); }
+    .badge.warn { color: var(--warn); background: var(--warn-soft); border-color: var(--warn); }
+    .status-pill { margin-left: auto; font: 500 11px/1.2 var(--mono); color: var(--text-dim); }
+    .seg-toggle { display: inline-flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: var(--radius-sm); border: 1px solid var(--border); }
+    .seg-toggle button {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-dim);
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+    }
+    .seg-toggle button[aria-pressed="true"] {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    label.field { display: grid; gap: 4px; font-size: 12px; color: var(--text-dim); }
+    input[type="text"], input[type="password"], input[type="number"], select, textarea {
+      width: 100%;
+      padding: 7px 9px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      color: var(--text);
+    }
+    .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      padding: 7px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--text);
+      font-size: 12px;
+    }
+    .btn.primary { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+    .btn.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+    .mono { font-family: var(--mono); font-size: 11px; }
+    .hint { color: var(--muted); font-size: 12px; margin: 0; }
+    .wave-track {
+      position: relative;
+      height: 54px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .wave-seg {
+      position: absolute;
+      top: 10px;
+      height: 24px;
+      border-radius: 3px;
+      background: var(--accent-soft);
+      border: 1px solid var(--edge);
+    }
+    .wave-seg.active { border-color: var(--accent); background: var(--ok-soft); }
+    .beat-tick {
+      position: absolute;
+      bottom: 4px;
+      width: 2px;
+      background: var(--warn);
+      border-radius: 1px;
+    }
+    .playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--accent);
+      pointer-events: none;
+    }
+    .cue-list { display: grid; gap: 6px; max-height: 240px; overflow: auto; }
+    .cue-item {
+      text-align: left;
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      display: grid;
+      gap: 4px;
+    }
+    .cue-item.active { border-color: var(--accent); background: var(--accent-soft); }
+    .word-row { display: flex; flex-wrap: wrap; gap: 4px; }
+    .word-chip {
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .word-chip.active { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+    .dialog-box {
+      border: 1px solid var(--accent);
+      border-radius: var(--radius);
+      background: var(--bg-elev);
+      padding: 14px;
+      display: grid;
+      gap: 10px;
+    }
+    pre.srt-box {
+      margin: 0;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      color: var(--text-dim);
+      font: 11px/1.45 var(--mono);
+      max-height: 180px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .meta-table { display: grid; gap: 6px; }
+    .meta-line {
+      display: grid;
+      grid-template-columns: 110px minmax(0, 1fr) auto;
+      gap: 8px;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      align-items: center;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <span class="brand">AUDIOUI</span>
+    <span>RM-020 V2-2 交互原型 · 配音节点、语音强制对齐与时间轴预览</span>
+    <span class="banner">纯本地模拟原型 · 不连接工程/网络/Agent</span>
+  </header>
+
+  <main>
+    <div class="intro">
+      <div class="eyebrow">RM-020 / V2-2 · AC-V-05</div>
+      <h1>AudioNode 卡片交互、强制对齐器与三供应商 DPAPI 凭据</h1>
+      <p>覆盖 Edge Neural 零密钥配音、OpenAI 兼容云端 TTS/ASR、本地 Whisper CLI / FFmpeg 静音切分与节拍锚点提取、不可变多版本试听与逐词跳转时间轴。</p>
+    </div>
+
+    <nav class="tabs" aria-label="原型视图切换">
+      <button type="button" data-tab="tts" aria-pressed="true">1. TTS 配音与确认弹窗</button>
+      <button type="button" data-tab="import" aria-pressed="false">2. 本地导入、对齐与重对齐</button>
+      <button type="button" data-tab="timeline" aria-pressed="false">3. 试听轨道与逐词时间轴</button>
+      <button type="button" data-tab="system" aria-pressed="false">4. 三供应商凭据与 Whisper 探测</button>
+    </nav>
+
+    <section class="panel" data-panel="tts">
+      <div class="grid">
+        <div class="card">
+          <div class="node-head">
+            <span class="badge">配音</span>
+            <strong>开场旁白配音</strong>
+            <span class="status-pill">v2 · 已保存</span>
+          </div>
+          <div class="inline">
+            <div class="seg-toggle" role="group" aria-label="音频来源模式">
+              <button type="button" aria-pressed="true">TTS 配音</button>
+              <button type="button" aria-pressed="false">本地导入</button>
+            </div>
+            <span class="badge ok">已连接上游：脚本 v1</span>
+          </div>
+          <div class="row">
+            <label class="field">
+              <span>语音引擎</span>
+              <select id="demo-provider">
+                <option value="edge_tts" selected>Edge Neural TTS（默认 · 零密钥 · 原生词级边界）</option>
+                <option value="openai_tts">OpenAI 兼容云端 TTS（DPAPI openai_tts）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>音色</span>
+              <select id="demo-voice">
+                <option value="zh-CN-XiaoxiaoNeural">晓晓（中文女声·默认）</option>
+                <option value="zh-CN-YunxiNeural">云希（中文男声）</option>
+                <option value="zh-CN-YunjianNeural">云健（中文解说男声）</option>
+                <option value="ja-JP-NanamiNeural">七海（日语女声）</option>
+              </select>
+            </label>
+          </div>
+          <div class="row-3">
+            <label class="field"><span>语速 (0.5-2.0)</span><input type="number" step="0.1" value="1.05"></label>
+            <label class="field"><span>音调 (Hz)</span><input type="number" value="0"></label>
+            <label class="field"><span>音量 (%)</span><input type="number" value="0"></label>
+          </div>
+          <label class="field">
+            <span>节点旁白文本（与上游 Prompt / Script 自动合并）</span>
+            <textarea rows="3">欢迎来到音游作曲解析。今天我们拆解一段 180 BPM 的高频切分节奏。</textarea>
+          </label>
+          <div class="inline">
+            <label class="inline"><input type="checkbox" checked> <span>提取音乐节拍锚点 (Beats)</span></label>
+            <button type="button" class="btn primary" id="demo-open-preview">预览并生成配音</button>
+          </div>
+        </div>
+
+        <div class="dialog-box" id="demo-preview-box">
+          <div class="node-head">
+            <span class="badge warn">合成前确认</span>
+            <strong>PreviewAudioSynthesis</strong>
+            <span class="status-pill" id="demo-cred-pill">零密钥就绪</span>
+          </div>
+          <div class="meta-table">
+            <div class="meta-line"><span class="hint">引擎 / 模型</span><span class="mono" id="demo-preview-engine">edge_tts · edge-neural</span><span class="badge ok">MP3</span></div>
+            <div class="meta-line"><span class="hint">字数统计</span><span>34 字符（上限 20,000）</span><span class="mono">zh-CN</span></div>
+          </div>
+          <p class="hint">若切换至 OpenAI 兼容云端 TTS 且未配置密钥，可在弹窗内直接加密保存 <code>openai_tts</code> DPAPI 密钥后再发起合成，绝不落盘到工程或日志。</p>
+          <div class="inline">
+            <button type="button" class="btn primary" id="demo-confirm-synth">确认合成配音</button>
+            <span class="hint" id="demo-synth-msg">等待确认…</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="import" hidden>
+      <div class="grid">
+        <div class="card">
+          <div class="node-head">
+            <span class="badge">配音</span>
+            <strong>本地人声 / BGM 对齐</strong>
+            <span class="status-pill">本地导入模式</span>
+          </div>
+          <label class="field">
+            <span>本地音频文件（MP3 / WAV / FLAC / M4A / AAC / OGG）</span>
+            <div class="inline">
+              <input type="text" value="D:\media\narration_mix.wav" style="flex:1">
+              <button type="button" class="btn">浏览…</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>可选伴随字幕文件（.srt，提供时优先解析）</span>
+            <div class="inline">
+              <input type="text" placeholder="留空则按下方对齐策略自动生成 timing@1 与 .srt" style="flex:1">
+              <button type="button" class="btn">浏览…</button>
+            </div>
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>时间戳对齐策略 (alignMode)</span>
+              <select id="demo-align-mode">
+                <option value="auto" selected>自动（SRT → 本地 Whisper → FFmpeg 静音切分）</option>
+                <option value="whisper_cli">本地 Whisper CLI (tools/whisper)</option>
+                <option value="cloud_asr">云端 Whisper ASR (OpenAI 兼容)</option>
+                <option value="srt_only">仅使用导入 SRT 字幕</option>
+                <option value="none">不执行对齐（仅保留时长）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>语言提示 (可选 BCP-47)</span>
+              <input type="text" value="zh-CN">
+            </label>
+          </div>
+          <div class="inline">
+            <label class="inline"><input type="checkbox" checked> <span>提取音乐节拍锚点 (Beats)</span></label>
+            <button type="button" class="btn primary">导入并对齐音频</button>
+            <button type="button" class="btn ok">重新对齐当前版本 → 生成 v3</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="node-head">
+            <span class="badge ok">不可变版本保护</span>
+            <strong>对齐策略与降级链</strong>
+          </div>
+          <p class="hint">1. <strong>auto（默认零费用）</strong>：优先解析随附 <code>.srt</code> → 若 <code>&lt;exe&gt;/tools/whisper/</code> 已部署二进制与 <code>.bin</code> 模型则离线调用 Whisper CLI → 否则由 FFmpeg 流式 PCM 静音切分/静音引导旁白分句 → 最终兜底按字重/仅时长，<strong>绝不静默调用付费云端 ASR</strong>。</p>
+          <p class="hint">2. <strong>重新对齐（RealignAudio）</strong>：直接复用已固化在 CAS 中的音频二进制 <code>mediaArtifactId</code>，仅重算 <code>timing@1</code> 与 <code>blob.srt</code> 并追加 <code>v(N+1)</code>，下游边固定的 <code>sourceVersion</code> 绝不漂移。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="timeline" hidden>
+      <div class="grid">
+        <div class="card">
+          <div class="node-head">
+            <span class="badge">配音</span>
+            <strong>音频试听与 timing@1 交互时间轴</strong>
+            <div class="inline" style="margin-left:auto">
+              <button type="button" class="btn" data-ver="1">v1 · 静音切分</button>
+              <button type="button" class="btn primary" data-ver="2">v2 · 词级对齐</button>
+            </div>
+          </div>
+
+          <div class="inline">
+            <button type="button" class="btn primary" id="demo-play-btn">播放模拟进度</button>
+            <span class="mono" id="demo-time-label">00:00.000 / 00:06.000</span>
+            <span class="badge ok" id="demo-align-badge">本地 Whisper CLI · 词级</span>
+            <span class="badge warn" id="demo-beat-badge">节拍 ×8</span>
+          </div>
+
+          <div class="wave-track" id="demo-wave-track" role="slider" aria-label="音频时间轴与节拍轨道" aria-valuemin="0" aria-valuemax="6000" aria-valuenow="0" tabindex="0"></div>
+
+          <div class="cue-list" id="demo-cue-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="node-head">
+            <span class="badge">blob.srt</span>
+            <strong>实时同步 SRT 字幕预览</strong>
+            <span class="status-pill">/__audioui__/media?asset=srt</span>
+          </div>
+          <pre class="srt-box" id="demo-srt-box"></pre>
+          <p class="hint">点击左侧任意时间轴字幕句或轨道位置，播放器将立即跳转到对应毫秒，并同步高亮当前朗读句子与逐词卡点。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="system" hidden>
+      <div class="grid">
+        <div class="card">
+          <div class="node-head">
+            <span class="badge">DPAPI 凭据</span>
+            <strong>多模态供应商密钥管理</strong>
+            <span class="status-pill">data/secrets.dpapi</span>
+          </div>
+          <div class="seg-toggle" role="tablist" aria-label="凭据供应商切换">
+            <button type="button" role="tab" data-cred="seedance" aria-selected="true" aria-pressed="true">Seedance 视频</button>
+            <button type="button" role="tab" data-cred="openai_tts" aria-selected="false" aria-pressed="false">OpenAI TTS</button>
+            <button type="button" role="tab" data-cred="openai_asr" aria-selected="false" aria-pressed="false">OpenAI ASR</button>
+          </div>
+          <p class="hint" id="demo-cred-desc">火山方舟 Ark API Key 使用 Windows DPAPI 加密存于程序目录 data/secrets.dpapi，绝不写入工程或日志。</p>
+          <div class="inline">
+            <input type="password" placeholder="输入对应供应商 API Key" style="flex:1">
+            <button type="button" class="btn primary">保存密钥</button>
+            <button type="button" class="btn">清除密钥</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="node-head">
+            <span class="badge ok">环境探测</span>
+            <strong>本地多媒体工具链（RunGuard 隔离）</strong>
+          </div>
+          <div class="meta-table">
+            <div class="meta-line"><span>FFmpeg</span><span class="mono">tools/ffmpeg/ffmpeg.exe (或 PATH)</span><span class="badge ok">可用 · 8.1.1</span></div>
+            <div class="meta-line"><span>Whisper CLI</span><span class="mono">tools/whisper/whisper-cli.exe</span><span class="badge warn">可选 · 未部署则降级静音切分</span></div>
+          </div>
+          <p class="hint"><code>&lt;exe&gt;/tools/</code> 与 <code>data/secrets.dpapi</code> 均受 <code>RunGuard</code> 硬拒绝保护，Agent 无法读取。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const tabs = document.querySelectorAll('nav.tabs button');
+    const panels = document.querySelectorAll('section.panel');
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        tabs.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        panels.forEach((p) => { p.hidden = p.dataset.panel !== target; });
+      });
+    });
+
+    const providerSel = document.getElementById('demo-provider');
+    const previewEngine = document.getElementById('demo-preview-engine');
+    const credPill = document.getElementById('demo-cred-pill');
+    providerSel.addEventListener('change', () => {
+      if (providerSel.value === 'openai_tts') {
+        previewEngine.textContent = 'openai_tts · tts-1';
+        credPill.textContent = '需配置 openai_tts 密钥';
+      } else {
+        previewEngine.textContent = 'edge_tts · edge-neural';
+        credPill.textContent = '零密钥就绪';
+      }
+    });
+    document.getElementById('demo-confirm-synth').addEventListener('click', () => {
+      document.getElementById('demo-synth-msg').textContent = '已模拟生成 audio_bundle@1 + timing@1 + blob.srt（v3）';
+    });
+
+    const durationMs = 6000;
+    const segments = [
+      {
+        index: 0, startMs: 120, endMs: 2480, text: '欢迎来到音游作曲解析。',
+        words: [
+          { text: '欢迎', startMs: 120, endMs: 620 },
+          { text: '来到', startMs: 620, endMs: 1120 },
+          { text: '音游', startMs: 1120, endMs: 1680 },
+          { text: '作曲解析。', startMs: 1680, endMs: 2480 }
+        ]
+      },
+      {
+        index: 1, startMs: 2960, endMs: 5820, text: '今天我们拆解一段高频切分节奏。',
+        words: [
+          { text: '今天', startMs: 2960, endMs: 3480 },
+          { text: '我们', startMs: 3480, endMs: 3980 },
+          { text: '拆解一段', startMs: 3980, endMs: 4720 },
+          { text: '高频切分节奏。', startMs: 4720, endMs: 5820 }
+        ]
+      }
+    ];
+    const beats = [500, 1180, 1840, 2500, 3160, 3820, 4480, 5140];
+    let currentMs = 0;
+    let timer = null;
+
+    function fmtMs(ms) {
+      const m = Math.floor(ms / 60000);
+      const s = Math.floor((ms % 60000) / 1000);
+      const r = Math.floor(ms % 1000);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(r).padStart(3, '0')}`;
+    }
+
+    function renderTimeline() {
+      document.getElementById('demo-time-label').textContent = `${fmtMs(currentMs)} / ${fmtMs(durationMs)}`;
+      const track = document.getElementById('demo-wave-track');
+      track.setAttribute('aria-valuenow', String(currentMs));
+      track.innerHTML = '';
+      segments.forEach((seg) => {
+        const el = document.createElement('div');
+        el.className = 'wave-seg' + (currentMs >= seg.startMs && currentMs < seg.endMs ? ' active' : '');
+        el.style.left = `${(seg.startMs / durationMs) * 100}%`;
+        el.style.width = `${((seg.endMs - seg.startMs) / durationMs) * 100}%`;
+        track.appendChild(el);
+      });
+      beats.forEach((atMs, idx) => {
+        const tick = document.createElement('div');
+        tick.className = 'beat-tick';
+        tick.style.left = `${(atMs / durationMs) * 100}%`;
+        tick.style.height = `${10 + (idx % 3) * 4}px`;
+        track.appendChild(tick);
+      });
+      const head = document.createElement('div');
+      head.className = 'playhead';
+      head.style.left = `${(currentMs / durationMs) * 100}%`;
+      track.appendChild(head);
+
+      const list = document.getElementById('demo-cue-list');
+      list.innerHTML = '';
+      segments.forEach((seg) => {
+        const active = currentMs >= seg.startMs && currentMs < seg.endMs;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cue-item' + (active ? ' active' : '');
+        btn.innerHTML = `<span class="mono">${fmtMs(seg.startMs)} – ${fmtMs(seg.endMs)}</span><strong>${seg.text}</strong>`;
+        const wRow = document.createElement('div');
+        wRow.className = 'word-row';
+        seg.words.forEach((w) => {
+          const span = document.createElement('span');
+          span.className = 'word-chip' + (currentMs >= w.startMs && currentMs < w.endMs ? ' active' : '');
+          span.textContent = w.text;
+          wRow.appendChild(span);
+        });
+        btn.appendChild(wRow);
+        btn.addEventListener('click', () => { currentMs = seg.startMs; renderTimeline(); });
+        list.appendChild(btn);
+      });
+
+      document.getElementById('demo-srt-box').textContent = segments.map((s, i) =>
+        `${i + 1}\n00:${fmtMs(s.startMs).replace('.', ',')} --> 00:${fmtMs(s.endMs).replace('.', ',')}\n${s.text}`
+      ).join('\n\n');
+    }
+
+    document.getElementById('demo-wave-track').addEventListener('click', (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      currentMs = Math.round(ratio * durationMs);
+      renderTimeline();
+    });
+    const playBtn = document.getElementById('demo-play-btn');
+    playBtn.addEventListener('click', () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+        playBtn.textContent = '播放模拟进度';
+        return;
+      }
+      playBtn.textContent = '暂停模拟';
+      timer = setInterval(() => {
+        currentMs = (currentMs + 120) % durationMs;
+        renderTimeline();
+      }, 120);
+    });
+
+    const credDescMap = {
+      seedance: '火山方舟 Ark API Key 使用 Windows DPAPI 加密存于程序目录 data/secrets.dpapi，绝不写入工程或日志。',
+      openai_tts: 'OpenAI 兼容云端语音合成密钥（openai_tts），供音频节点选择云端 TTS 时鉴权，支持自定义 HTTPS BaseURL。',
+      openai_asr: 'OpenAI 兼容云端语音对齐密钥（openai_asr），供音频节点显式选择云端 Whisper ASR 对齐时鉴权。'
+    };
+    document.querySelectorAll('[data-cred]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const key = tab.dataset.cred;
+        document.querySelectorAll('[data-cred]').forEach((t) => {
+          const on = t === tab;
+          t.setAttribute('aria-selected', String(on));
+          t.setAttribute('aria-pressed', String(on));
+        });
+        document.getElementById('demo-cred-desc').textContent = credDescMap[key];
+      });
+    });
+
+    renderTimeline();
+  </script>
+</body>
+</html>

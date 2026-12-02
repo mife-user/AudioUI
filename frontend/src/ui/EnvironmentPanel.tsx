@@ -27,6 +27,12 @@ export function EnvironmentPanel({ env, refreshing, onRefresh }: Props) {
   const webviewState = env.webview2.installed
     ? `可用 · ${valueOrDash(env.webview2.version)}`
     : '未安装'
+  const ffmpegState = env.ffmpeg?.installed
+    ? `可用 · ${valueOrDash(env.ffmpeg.version || env.ffmpeg.source || '')}`
+    : '未检测到'
+  const whisperState = env.whisper?.installed
+    ? `可用 · ${valueOrDash(env.whisper.version || env.whisper.source || '')}`
+    : '未配置（可选）'
 
   return (
     <section className="card" aria-labelledby="env-title">
@@ -50,6 +56,20 @@ export function EnvironmentPanel({ env, refreshing, onRefresh }: Props) {
           <span className="meta-value mono">{valueOrDash(env.webview2.path)}</span>
           <span className={`meta-state${env.webview2.installed ? '' : ' bad'}`}>{webviewState}</span>
         </div>
+        {env.ffmpeg ? (
+          <div className="meta-row">
+            <span className="meta-key">FFmpeg</span>
+            <span className="meta-value mono">{valueOrDash(env.ffmpeg.path ?? '')}</span>
+            <span className={`meta-state${env.ffmpeg.installed ? '' : ' warn'}`}>{ffmpegState}</span>
+          </div>
+        ) : null}
+        {env.whisper ? (
+          <div className="meta-row">
+            <span className="meta-key">Whisper CLI</span>
+            <span className="meta-value mono">{valueOrDash(env.whisper.path ?? '')}</span>
+            <span className={`meta-state${env.whisper.installed ? '' : ' warn'}`}>{whisperState}</span>
+          </div>
+        ) : null}
         <div className="meta-row">
           <span className="meta-key">程序目录</span>
           <span className="meta-value mono">{valueOrDash(env.layout.root)}</span>

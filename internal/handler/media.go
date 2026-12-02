@@ -44,6 +44,12 @@ type GetNodeTimingRequest struct {
 	Version   int    `json:"version"`
 }
 
+type RealignAudioRequest struct {
+	ProjectID     string `json:"projectId"`
+	NodeID        string `json:"nodeId"`
+	SourceVersion int    `json:"sourceVersion,omitempty"`
+}
+
 func (h *MediaService) ListEdgeTTSVoices() []valueobject.EdgeTTSVoiceSpec {
 	return h.service.ListEdgeTTSVoices()
 }
@@ -122,4 +128,29 @@ func (h *MediaService) GetNodeTiming(request GetNodeTimingRequest) (valueobject.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	return h.service.GetNodeTiming(ctx, projectID, nodeID, request.Version)
+}
+
+func (h *MediaService) RealignAudio(request RealignAudioRequest) (entity.GraphMutationReceipt, error) {
+	projectID, err := requireProjectID(request.ProjectID)
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
+	}
+	nodeID := strings.TrimSpace(request.NodeID)
+	if nodeID == "" {
+		return entity.GraphMutationReceipt{}, errors.New("节点 ID 不能为空")
+	}
+	if request.SourceVersion < 0 {
+		return entity.GraphMutationReceipt{}, errors.New("源版本号不能为负数")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	projectValue, _, err := h.service.RealignAudio(ctx, media.RealignAudioInput{
+		ProjectID:     projectID,
+		NodeID:        nodeID,
+		SourceVersion: request.SourceVersion,
+	})
+	if err != nil {
+		return entity.GraphMutationReceipt{}, err
+	}
+	return mutationReceipt(projectValue, nodeID), nil
 }

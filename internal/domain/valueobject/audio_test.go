@@ -185,3 +185,18 @@ func TestSRTFormatParseAndProportionalSegments(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateAudioNodeExtraParams(t *testing.T) {
+	if err := ValidateAudioNodeExtraParams("", ""); err != nil {
+		t.Fatalf("empty extra params should pass: %v", err)
+	}
+	if err := ValidateAudioNodeExtraParams("whisper-1", "https://api.example.com/v1"); err != nil {
+		t.Fatalf("valid extra params should pass: %v", err)
+	}
+	if err := ValidateAudioNodeExtraParams("bad model!", ""); !errors.Is(err, ErrAudioModelUnsupported) {
+		t.Fatalf("expected ErrAudioModelUnsupported, got %v", err)
+	}
+	if err := ValidateAudioNodeExtraParams("whisper-1", "http://127.0.0.1:8080/v1"); !errors.Is(err, ErrAudioParamInvalid) {
+		t.Fatalf("expected ErrAudioParamInvalid for non-https loopback, got %v", err)
+	}
+}

@@ -1199,7 +1199,8 @@ describe('WorkspaceCanvas with real React Flow', () => {
     }
     expect(screen.getByText('已保存版本：1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'v2' })).toBeInTheDocument()
-    expect(screen.getAllByText('多模态节点交互将在后续阶段开放')).toHaveLength(4)
+    expect(screen.getByRole('button', { name: '预览并生成配音' })).toBeInTheDocument()
+    expect(screen.getAllByText('多模态节点交互将在后续阶段开放')).toHaveLength(3)
     expect(container.querySelector('[data-id="n_video_gen"] [data-handleid="video_gen-slot-first_frame"]')).toBeInTheDocument()
     expect(screen.queryByText(/画布渲染错误\s*003|Node type.*not found/i)).not.toBeInTheDocument()
     await waitFor(() => expect(container.querySelectorAll('.react-flow__edge-path')).toHaveLength(4))

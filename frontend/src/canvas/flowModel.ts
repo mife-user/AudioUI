@@ -2,6 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { MarkerType, type Edge, type Node as FlowNode } from '@xyflow/react'
 import type { AssetVersionDetail, CandidateSource, Edge as ProjectEdge, GraphMutationReceipt, Node, NodeParams, PendingSummary, RunStartOptions, RunStartResult, ScriptVersionDetail, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
 import { EdgeRole, NodeType, OutputKind, PendingStatus } from '../../bindings/audio-ui/internal/domain/valueobject'
+import type { MediaAPI } from '../api/media'
 import type { MediaGenAPI } from '../api/mediagen'
 import type { TopicCandidateFixture } from './graphApi'
 import type { CanvasEdgeData } from './edgeRouting'
@@ -143,6 +144,7 @@ export type CanvasNodeData = {
   runSubmitting?: boolean
   runInputs?: RunInputOption[]
   incomingSlotEdges?: IncomingSlotEdgeSummary[]
+  mediaAPI?: MediaAPI
   mediaGenAPI?: MediaGenAPI
   onUpdateTopicParams?: (nodeId: string, title: string, params: NodeParams, projectId: string) => Promise<boolean | void>
   onUpdateNodeParams?: (nodeId: string, title: string, params: NodeParams, projectId: string) => Promise<boolean | void>
@@ -178,6 +180,7 @@ type CanvasCallbacks = {
   runSubmittingInputNodeIDs?: string[]
   candidateErrors?: Record<string, string>
   candidateLoading?: Record<string, boolean>
+  mediaAPI?: MediaAPI
   mediaGenAPI?: MediaGenAPI
   onUpdateTopicParams?: CanvasNodeData['onUpdateTopicParams']
   onUpdateNodeParams?: CanvasNodeData['onUpdateNodeParams']
@@ -522,6 +525,7 @@ export function buildFlowModel(
         outputAmbiguous: node.type === 'agent' && (scriptsByAgent.get(node.id)?.length ?? 0) > 0 && !outputForAgent(node.id),
         runInputs: node.type === 'agent' ? runInputsByAgent.get(node.id) ?? [] : undefined,
         incomingSlotEdges: incomingSlotEdgesByNode.get(node.id) ?? [],
+        mediaAPI: callbacks.mediaAPI,
         mediaGenAPI: callbacks.mediaGenAPI,
         mutationsDisabled,
         paramsEditingDisabled: callbacks.paramsEditingDisabled ?? mutationsDisabled,

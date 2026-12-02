@@ -12,6 +12,7 @@ import (
 	"audio-ui/internal/infra/environment"
 	"audio-ui/internal/infra/ffmpeg"
 	"audio-ui/internal/infra/logging"
+	"audio-ui/internal/infra/media/aligner"
 	"audio-ui/internal/infra/paths"
 	"audio-ui/internal/infra/secrets"
 	"audio-ui/internal/infra/winmsg"
@@ -78,9 +79,10 @@ func Run(cfg Config) int {
 	cliProbe := environment.NewClaudeProbe()
 	webviewProbe := environment.NewWebView2Probe()
 	ffmpegProbe := ffmpeg.NewProbe(layout.FFmpegDir)
+	whisperProbe := aligner.NewWhisperProbe(layout.WhisperDir)
 
 	if mode == modeSelfCheck {
-		return runSelfCheck(context.Background(), layout, cfg.Version, cliProbe, webviewProbe, logger, ffmpegProbe)
+		return runSelfCheckWithTools(context.Background(), layout, cfg.Version, cliProbe, webviewProbe, ffmpegProbe, whisperProbe, logger)
 	}
 
 	webviewStatus := webviewProbe.Detect(context.Background())
@@ -91,7 +93,7 @@ func Run(cfg Config) int {
 		return 1
 	}
 
-	systemService := system.New(layout, cfg.Version, cliProbe, webviewProbe, logger.Tailer, ffmpegProbe)
+	systemService := system.New(layout, cfg.Version, cliProbe, webviewProbe, logger.Tailer, ffmpegProbe).WithWhisperProbe(whisperProbe)
 	systemHandler := handler.NewSystemService(systemService)
 
 	bus := newWailsEventBus()
@@ -183,7 +185,7 @@ func Run(cfg Config) int {
 		winmsg.Error("AudioUI 启动失败", "媒体生成初始化失败: "+err.Error())
 		return 1
 	}
-	mediaComponents = newMediaSetup(layout, logger.Zap, secretStore, inspector, workflowSetup.service)
+	mediaComponents = newMediaSetup(layout, logger.Zap, secretStore, inspector, inspector, workflowSetup.service)
 	mediaGenRef.Store(mediaGenComponents.service)
 	projectSetup.service.SetRunActiveCheck(func() bool {
 		return runComponents.manager.IsBusy() || mediaGenComponents.service.HasActiveTasks() || mediaComponents.service.HasActiveTasks()

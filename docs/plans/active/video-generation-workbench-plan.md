@@ -3,14 +3,14 @@
 | 项 | 内容 |
 |---|---|
 | 版本 | 0.1.0 |
-| 状态 | 草案（5 项核心架构方向、v6 契约、Seedance 白名单及 V2 音频/对齐选型已确认；**`V1-1～V1-4` 均已通过用户验收**；`V2-1` 代码与离线自检完成、**待用户验收**；`V2-2` 及 `V3～V4` 尚未实施代码） |
+| 状态 | 草案（5 项核心架构方向、v6 契约、Seedance 白名单及 V2 音频/对齐选型已确认；**`V1-1～V1-4` 均已通过用户验收**；`V2-1` 与 `V2-2` 代码与离线自检完成、**待用户验收**；`V3～V4` 尚未实施代码） |
 | 最后更新 | 2026-12-02 |
 | 适用对象 | 产品、开发、设计 |
 | 关联 | [PRD](../../prd.md)（RM-020）、[路线图](../../dev/roadmap.md)、[ADR-032](../../decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)、[架构](../../architecture.md)、[Agent 协议](../../agent-protocol.md)、[验收标准](../../acceptance.md)、[AI 视频调研](../../dev/ai-video-workflow-research.md) |
 
 > **范围与历史事实边界**：
 > 1. 本文档保留 M0、M1、M2（本地脚本闭环）、U1～U7 / U9 / U10～U25（v5 显式边 DAG、按边版本锁定、箭头重连等；U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）及代码质量专项 Q-0～Q-7（全部已通过用户验收，前置专项出口已完成）的全部既有实现与用户验收事实，**不回改历史验收结论**。
-> 2. 本文档所规划的 **`V1` 阶段（`V1-1～V1-4`）均已通过用户验收**（`V1-1`、`V1-2` 于 2026-11-29 验收通过，`V1-3`、`V1-4` 于 2026-12-02 验收通过）；`V2-1`（`audio` 节点领域契约、`audio_bundle@1`/`timing@1` Schema、`MediaKindSubtitle`/`.srt` 双轨存储、纯 Go `edge-tts`、OpenAI 兼容云端 TTS、本地音频/SRT 导入与 `/__audioui__/media` 音频/字幕读取后端闭环）**已完成代码与离线自检、待用户验收**；`V2-2` 及 `V3`～`V4` **当前均尚未实现代码**。
+> 2. 本文档所规划的 **`V1` 阶段（`V1-1～V1-4`）均已通过用户验收**（`V1-1`、`V1-2` 于 2026-11-29 验收通过，`V1-3`、`V1-4` 于 2026-12-02 验收通过）；`V2-1`（`audio` 节点领域契约、`audio_bundle@1`/`timing@1` Schema、`MediaKindSubtitle`/`.srt` 双轨存储、纯 Go `edge-tts`、OpenAI 兼容云端 TTS、本地音频/SRT 导入与 `/__audioui__/media` 音频/字幕读取后端闭环）与 `V2-2`（`<exe>/tools/whisper/` CLI 探测与本地对齐、OpenAI 兼容云端 ASR、FFmpeg 流式 PCM 静音切分与节拍提取、`RealignAudio` 不可变重对齐、三供应商 DPAPI 凭据及前端 `AudioNode` 试听/逐词时间轴闭环）**均已完成代码与离线自检、待用户验收**；`V3`～`V4` **当前均尚未实现代码**。
 > 3. 本方案专攻视频生成与工作台内一键直出完整成片 MP4，完全基于 AudioUI 自身 Go + Web + FFmpeg 技术栈从零独立设计，**不引入 3D/游戏引擎，不复用任何外部闭源或专有引擎代码、CLI 命令或协议字段**。
 
 ---
@@ -170,7 +170,7 @@
 | `V1-3` | V1 | `F-19` | `V1-1`、`V1-2` | `internal/domain/{valueobject,entity,port}`、`internal/service/{workflow,mediagen}`、`internal/infra/{secrets,persistence,mediagen/seedance}`、`internal/{handler,app}` | `VideoProvider` 端口、异步任务状态机与重启恢复、火山方舟 Seedance 白名单适配（1.5 Pro/2.0/2.5/2.5 Flash/`ep-*`）、Windows DPAPI 凭据加密（`secrets.dpapi`）、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端命令；**已完成（2026-12-02 用户确认验收通过）**（见 [V1-3 自检证据](../../dev/evidence/v1-3-seedance-mediagen.md)） | `AC-V-01～04` |
 | `V1-4` | V1 | `F-19` | `Q-5`、`Q-6`（均已完成）、`V1-3` | `frontend/src/{api,stores,hooks,canvas,ui,styles}/`、`internal/{handler,service/mediagen,app}` | 前端多模态具名槽位 Handle 连线/跨槽重连适配、`ImageNode`（本地导入 + 视频抽尾帧）、`VideoGenNode`（内嵌 Range 播放器、多版本抽卡切换、费用参数确认及尾帧接续）、`MediaCredentialPanel` 与 `/__audioui__/media` Range 流；**已完成（2026-12-02 用户确认验收通过）**（见 [V1-4 自检证据](../../dev/evidence/v1-4-multimodal-ui.md)） | `AC-V-01～04` |
 | `V2-1` | V2 | `F-20` | `V1-2` | `internal/domain/{valueobject,entity,port}`、`internal/service/media`、`internal/infra/{media/{edgetts,openaitts},secrets,paths,persistence}`、`internal/{handler,app}` | `audio` 节点领域契约、`audio_bundle@1` / `timing@1` Schema、`MediaKindSubtitle`（`blob.srt`）、纯 Go `edge-tts`（原生词/句边界）、OpenAI 兼容云端 TTS（DPAPI 凭据）、本地音频/SRT 导入、FFprobe 校验及 `/__audioui__/media` 音频/SRT 流读取；**代码与离线自检完成，待用户验收**（见 [V2-1 自检证据](../../dev/evidence/v2-1-audio-tts-contract.md)） | `AC-V-05` |
-| `V2-2` | V2 | `F-20` | `V2-1` | `internal/infra/media/aligner`、`frontend/src/canvas/` | 语音识别/强制对齐器（逐句/逐词毫秒时间戳 + `.srt` 生成 + 可选节拍点）与前端 `audio` 卡片试听/时间轴预览 | `AC-V-05` |
+| `V2-2` | V2 | `F-20` | `V2-1` | `internal/infra/{ffmpeg,media/aligner}`、`internal/service/{media,system}`、`internal/{handler,app}`、`frontend/src/{api,canvas,ui,styles}/` | `<exe>/tools/whisper/` CLI 探测与本地对齐、OpenAI 兼容云端 ASR（DPAPI `openai_asr`）、FFmpeg 流式 PCM 静音切分与节拍提取、`RealignAudio` 不可变重对齐、三供应商 DPAPI 凭据与前端 `AudioNode` 试听/逐词时间轴闭环（附单文件原型 `docs/design/v2-2-audio-node-demo.html`）；**代码与离线自检完成，待用户验收**（见 [V2-2 自检证据](../../dev/evidence/v2-2-audio-aligner-ui.md)） | `AC-V-05` |
 | `V3-0` | V3 | `F-21` | `V1-2` | `internal/app/`、`internal/infra/renderer/` | **离屏 WebView2 隔离与逐帧确定性技术探针**：验证共享 `WebviewUserDataPath` 下离屏视图外网阻断（CSP + 受控资产协议）与 `<video>` 精确 Seek 截帧一致性 | `AC-V-06` |
 | `V3-1` | V3 | `F-21` | `V3-0` | `runtime/video-sdk/`、`internal/service/compose`、`internal/infra/renderer/`、`frontend/src/` | 自研极简帧驱动 React/TS 运行时（`useTimeline`、`<Sequence>` 等）、Go 内嵌 `esbuild` 离线 TSX 编译与受控禁外网离屏渲染桥 | `AC-V-06` |
 | `V3-2` | V3 | `F-21` | `V3-1`、`V2-2` | `internal/service/compose`、`internal/infra/agent/mcp`、`internal/service/workflow` | `video_compose` 运行期质检闭环 MCP 工具（`inspect_media_assets`、`verify_video_composition`、`render_diagnostic_frames`、`read_artifact` 拒绝二进制）与无 `blocker` 提交门禁 | `AC-V-07`、`AC-V-08` |

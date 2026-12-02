@@ -196,14 +196,45 @@ func (s *Service) SynthesizeAudio(ctx context.Context, input SynthesizeAudioInpu
 		return entity.Project{}, entity.AssetVersion{}, putErr
 	}
 
-	timingManifest := buildTimingFromTTSBoundaries(
-		audioArt.ID,
-		durationMs,
-		resolved.normalized.Language,
-		resolved.text,
-		synthRes.Words,
-		synthRes.Sentences,
-	)
+	aud := entity.AudioNodeParams{}
+	if resolved.targetNode.Params.Audio != nil {
+		aud = *resolved.targetNode.Params.Audio
+	}
+
+	var timingManifest valueobject.TimingManifest
+	if len(synthRes.Words) > 0 || len(synthRes.Sentences) > 0 {
+		timingManifest = buildTimingFromTTSBoundaries(
+			audioArt.ID,
+			durationMs,
+			resolved.normalized.Language,
+			resolved.text,
+			synthRes.Words,
+			synthRes.Sentences,
+		)
+		if aud.ExtractBeat && s.opts.SignalAnalyzer != nil {
+			if analysis, beatErr := s.opts.SignalAnalyzer.Analyze(ctx, synthRes.OutputPath, durationMs, "", false, true); beatErr == nil {
+				timingManifest.Beats = analysis.Beats
+			} else {
+				s.opts.Logf("tts extract beats skipped: %v", beatErr)
+			}
+		}
+	} else {
+		var alignErr error
+		timingManifest, _, alignErr = s.resolveTimingWithAlignment(ctx, alignmentInput{
+			AudioArtifactID: audioArt.ID,
+			AudioPath:       synthRes.OutputPath,
+			DurationMs:      durationMs,
+			AlignMode:       aud.AlignMode,
+			ExtractBeat:     aud.ExtractBeat,
+			Language:        resolved.normalized.Language,
+			NarrationText:   resolved.text,
+			ASRModel:        aud.ASRModel,
+			ASRBaseURL:      resolveASRBaseURL(aud),
+		})
+		if alignErr != nil {
+			return entity.Project{}, entity.AssetVersion{}, alignErr
+		}
+	}
 	timingArt, err := persistTimingArtifact(ctx, artifactStore, input.NodeID, timingManifest)
 	if err != nil {
 		return entity.Project{}, entity.AssetVersion{}, err

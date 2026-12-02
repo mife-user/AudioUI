@@ -192,6 +192,9 @@ func validateParams(params entity.NodeParams) error {
 		); err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 		}
+		if err := valueobject.ValidateAudioNodeExtraParams(aud.ASRModel, aud.ASRBaseURL); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		}
 	}
 	return nil
 }

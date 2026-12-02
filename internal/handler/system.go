@@ -72,12 +72,23 @@ type WebView2StatusDTO struct {
 	Error     string `json:"error"`
 }
 
+type ToolStatusDTO struct {
+	Installed bool   `json:"installed"`
+	Source    string `json:"source,omitempty"`
+	Path      string `json:"path,omitempty"`
+	ModelPath string `json:"modelPath,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
 type EnvironmentDTO struct {
 	Version   string            `json:"version"`
 	Build     BuildDTO          `json:"build"`
 	Layout    LayoutDTO         `json:"layout"`
 	CLI       CLIStatusDTO      `json:"cli"`
 	WebView2  WebView2StatusDTO `json:"webview2"`
+	FFmpeg    ToolStatusDTO     `json:"ffmpeg"`
+	Whisper   ToolStatusDTO     `json:"whisper"`
 	CheckedAt string            `json:"checkedAt"`
 }
 
@@ -154,6 +165,21 @@ func toEnvironmentDTO(info valueobject.EnvironmentInfo) EnvironmentDTO {
 			Path:      info.WebView2.Path,
 			Version:   info.WebView2.Version,
 			Error:     info.WebView2.Error,
+		},
+		FFmpeg: ToolStatusDTO{
+			Installed: info.FFmpeg.Installed,
+			Source:    info.FFmpeg.Source,
+			Path:      info.FFmpeg.FFmpegPath,
+			Version:   info.FFmpeg.Version,
+			Error:     info.FFmpeg.Error,
+		},
+		Whisper: ToolStatusDTO{
+			Installed: info.Whisper.Installed,
+			Source:    info.Whisper.Source,
+			Path:      info.Whisper.BinaryPath,
+			ModelPath: info.Whisper.ModelPath,
+			Version:   info.Whisper.Version,
+			Error:     info.Whisper.Error,
 		},
 		CheckedAt: info.CheckedAt.Format(time.RFC3339),
 	}

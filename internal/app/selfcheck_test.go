@@ -24,6 +24,10 @@ type selfCheckFFmpeg struct{ value valueobject.FFmpegStatus }
 
 func (s selfCheckFFmpeg) Detect(context.Context) valueobject.FFmpegStatus { return s.value }
 
+type selfCheckWhisper struct{ value valueobject.WhisperStatus }
+
+func (s selfCheckWhisper) Detect(context.Context) valueobject.WhisperStatus { return s.value }
+
 func TestRunSelfCheckWritesReport(t *testing.T) {
 	root := t.TempDir()
 	layout := valueobject.Layout{
@@ -92,17 +96,35 @@ func TestRunSelfCheckWritesReport(t *testing.T) {
 	}
 
 	// Missing FFmpeg must still preserve OK=true and exit 0 when WebView2 and dirs are ready.
-	exitCodeMissing := runSelfCheck(
+	exitCodeMissing := runSelfCheckWithTools(
 		context.Background(),
 		layout,
 		"0.1.0",
 		selfCheckCLI{value: valueobject.CLIStatus{Installed: true}},
 		selfCheckWebView2{value: valueobject.WebView2Status{Installed: true, Version: "156"}},
-		logger,
 		selfCheckFFmpeg{value: valueobject.FFmpegStatus{Installed: false, Error: "FFMPEG_UNAVAILABLE"}},
+		selfCheckWhisper{value: valueobject.WhisperStatus{Installed: true, Source: "bundled", Version: "v1.7.4 (ggml-base.bin)"}},
+		logger,
 	)
 	if exitCodeMissing != 0 {
 		t.Fatalf("exitCode without ffmpeg = %d, want 0", exitCodeMissing)
+	}
+	reportBytes2, err := os.ReadFile(filepath.Join(layout.LogsDir, "self-check.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report2 struct {
+		Whisper struct {
+			Installed bool   `json:"installed"`
+			Source    string `json:"source"`
+			Version   string `json:"version"`
+		} `json:"whisper"`
+	}
+	if err := json.Unmarshal(reportBytes2, &report2); err != nil {
+		t.Fatal(err)
+	}
+	if !report2.Whisper.Installed || report2.Whisper.Source != "bundled" {
+		t.Fatalf("unexpected whisper self-check report: %+v", report2.Whisper)
 	}
 }
 

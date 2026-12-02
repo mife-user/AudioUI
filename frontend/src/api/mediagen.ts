@@ -36,7 +36,7 @@ export type MediaTaskEvent = {
   updatedAt: string
 }
 
-export type NodeMediaAssetKind = 'primary' | 'first_thumb' | 'last_thumb'
+export type NodeMediaAssetKind = 'primary' | 'first_thumb' | 'last_thumb' | 'srt'
 
 export type MediaGenAPI = {
   listVideoModels: () => Promise<SeedanceModelSpec[]>

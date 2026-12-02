@@ -179,9 +179,9 @@
 
 U9 的开发专用 fixture 入口为 Vite 开发模式 `?fixture=u9`，使用内存工程和 API 替身覆盖图、运行事件、权限及待确认 Script 的正常/失败流程；不连接真实 Agent、用户工程或网络。自动化与离线构建证据见 [U9 自检记录](dev/evidence/u9-integration-fixture.md)。用户已确认 U9 最终页面验收通过；该结果不改变 AC-U-18 未验收状态，也不代表 WebSearch 已接入或通过验收。
 
-### 混合视频生成与一键成片目标验收草案（AC-V-01～10，V1 已验收，V2-1 待验收）
+### 混合视频生成与一键成片目标验收草案（AC-V-01～10，V1 已验收，V2-1/V2-2 待验收）
 
-> 本组用例对应 [RM-020 混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md) 的 `V1～V4` 阶段目标；其中 **`V1` 阶段（`V1-1～V1-4`）均已通过用户验收**（`V1-1`/`V1-2` 于 2026-11-29 验收，`V1-3`/`V1-4` 于 2026-12-02 验收），`V2-1`（`audio` 节点契约、`audio_bundle@1`/`timing@1` Schema、纯 Go `edge-tts`、OpenAI 兼容云端 TTS、本地音频/SRT 导入及 `/__audioui__/media` 音频/字幕读取后端闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v2-1-audio-tts-contract.md`）；`V2-2` 及 `V3～V4` 尚未实现。
+> 本组用例对应 [RM-020 混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md) 的 `V1～V4` 阶段目标；其中 **`V1` 阶段（`V1-1～V1-4`）均已通过用户验收**（`V1-1`/`V1-2` 于 2026-11-29 验收，`V1-3`/`V1-4` 于 2026-12-02 验收），`V2-1`（`audio` 节点契约、纯 Go `edge-tts`、OpenAI 兼容云端 TTS、本地音频/SRT 导入后端闭环，见 `docs/dev/evidence/v2-1-audio-tts-contract.md`）与 `V2-2`（Whisper CLI / 云端 ASR 对齐器、FFmpeg 静音切分与节拍提取、`RealignAudio` 不可变重对齐、三供应商 DPAPI 凭据及前端 `AudioNode` 试听/逐词时间轴闭环，见 `docs/dev/evidence/v2-2-audio-aligner-ui.md`）均已完成代码与离线自检、**待用户验收**；`V3～V4` 尚未实现。
 
 | 用例 | Given / When / Then |
 |---|---|

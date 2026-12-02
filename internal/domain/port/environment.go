@@ -21,6 +21,11 @@ type FFmpegProbe interface {
 	Detect(ctx context.Context) valueobject.FFmpegStatus
 }
 
+// WhisperProbe detects bundled tools/whisper CLI binaries and ggml model files.
+type WhisperProbe interface {
+	Detect(ctx context.Context) valueobject.WhisperStatus
+}
+
 // LogTailer returns the most recent application log entries, newest first.
 type LogTailer interface {
 	Tail(ctx context.Context, limit int) ([]valueobject.LogEntry, error)

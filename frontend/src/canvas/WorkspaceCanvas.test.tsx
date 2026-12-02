@@ -711,5 +711,8 @@ describe('WorkspaceCanvas', () => {
 
     await createFromCanvasMenu('视频生成', 420, 300)
     await waitFor(() => expect(api.addNode).toHaveBeenCalledWith(expect.objectContaining({ type: 'video_gen', projectId: 'p_test' })))
+
+    await createFromCanvasMenu('配音', 460, 340)
+    await waitFor(() => expect(api.addNode).toHaveBeenCalledWith(expect.objectContaining({ type: 'audio', projectId: 'p_test' })))
   })
 })

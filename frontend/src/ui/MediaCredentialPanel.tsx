@@ -7,6 +7,48 @@ type Props = {
   api?: Pick<MediaGenAPI, 'getProviderCredentialStatus' | 'setProviderAPIKey' | 'deleteProviderAPIKey'>
 }
 
+type CredentialProviderID = 'seedance' | 'openai_tts' | 'openai_asr'
+
+type ProviderMeta = {
+  id: CredentialProviderID
+  tabLabel: string
+  inputLabel: string
+  placeholder: string
+  hint: string
+  savedNotice: string
+  deletedNotice: string
+}
+
+const PROVIDERS: ProviderMeta[] = [
+  {
+    id: 'seedance',
+    tabLabel: 'Seedance 视频',
+    inputLabel: '火山方舟 Seedance API Key',
+    placeholder: '输入火山方舟 Ark API Key',
+    hint: '火山方舟 Ark API Key 使用 Windows DPAPI 加密存于程序目录 data/secrets.dpapi，绝不写入工程或日志。',
+    savedNotice: '已加密保存 Seedance API Key。',
+    deletedNotice: '已清除 Seedance API Key。',
+  },
+  {
+    id: 'openai_tts',
+    tabLabel: 'OpenAI TTS',
+    inputLabel: 'OpenAI 兼容 TTS API Key',
+    placeholder: '输入 OpenAI 兼容 TTS API Key',
+    hint: 'OpenAI 兼容云端语音合成密钥（openai_tts）使用 Windows DPAPI 加密存于 data/secrets.dpapi，Edge TTS 无需密钥。',
+    savedNotice: '已加密保存 OpenAI TTS API Key。',
+    deletedNotice: '已清除 OpenAI TTS API Key。',
+  },
+  {
+    id: 'openai_asr',
+    tabLabel: 'OpenAI ASR',
+    inputLabel: 'OpenAI 兼容 ASR API Key',
+    placeholder: '输入 OpenAI 兼容语音对齐 API Key',
+    hint: 'OpenAI 兼容云端 Whisper 语音对齐密钥（openai_asr）使用 Windows DPAPI 加密存于 data/secrets.dpapi，仅在显式选择云端对齐时使用。',
+    savedNotice: '已加密保存 OpenAI ASR API Key。',
+    deletedNotice: '已清除 OpenAI ASR API Key。',
+  },
+]
+
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message
   if (typeof error === 'string') return error
@@ -15,19 +57,23 @@ function messageOf(error: unknown): string {
 }
 
 export function MediaCredentialPanel({ api = defaultMediaGenAPI }: Props) {
-  const [status, setStatus] = useState<ProviderCredentialStatus | null>(null)
+  const [activeProvider, setActiveProvider] = useState<CredentialProviderID>('seedance')
+  const [statusByProvider, setStatusByProvider] = useState<Partial<Record<CredentialProviderID, ProviderCredentialStatus>>>({})
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const loadStatus = useCallback(async () => {
+  const meta = PROVIDERS.find((item) => item.id === activeProvider) ?? PROVIDERS[0]
+  const status = statusByProvider[activeProvider] ?? null
+
+  const loadStatus = useCallback(async (provider: CredentialProviderID) => {
     setLoading(true)
     setError('')
     try {
-      const next = await api.getProviderCredentialStatus('seedance')
-      setStatus(next)
+      const next = await api.getProviderCredentialStatus(provider)
+      setStatusByProvider((current) => ({ ...current, [provider]: next }))
       useMediaTaskStore.getState().setCredentialStatus(next)
     } catch (failure) {
       setError(`读取凭据状态失败：${messageOf(failure)}`)
@@ -37,8 +83,10 @@ export function MediaCredentialPanel({ api = defaultMediaGenAPI }: Props) {
   }, [api])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
+    setApiKeyInput('')
+    setNotice('')
+    void loadStatus(activeProvider)
+  }, [activeProvider, loadStatus])
 
   async function handleSave() {
     const trimmed = apiKeyInput.trim()
@@ -47,11 +95,11 @@ export function MediaCredentialPanel({ api = defaultMediaGenAPI }: Props) {
     setError('')
     setNotice('')
     try {
-      const next = await api.setProviderAPIKey({ provider: 'seedance', apiKey: trimmed })
-      setStatus(next)
+      const next = await api.setProviderAPIKey({ provider: activeProvider, apiKey: trimmed })
+      setStatusByProvider((current) => ({ ...current, [activeProvider]: next }))
       useMediaTaskStore.getState().setCredentialStatus(next)
       setApiKeyInput('')
-      setNotice('已加密保存 Seedance API Key。')
+      setNotice(meta.savedNotice)
     } catch (failure) {
       setError(`保存失败：${messageOf(failure)}`)
     } finally {
@@ -65,11 +113,11 @@ export function MediaCredentialPanel({ api = defaultMediaGenAPI }: Props) {
     setError('')
     setNotice('')
     try {
-      await api.deleteProviderAPIKey('seedance')
-      const next: ProviderCredentialStatus = { provider: 'seedance', configured: false }
-      setStatus(next)
+      await api.deleteProviderAPIKey(activeProvider)
+      const next: ProviderCredentialStatus = { provider: activeProvider, configured: false }
+      setStatusByProvider((current) => ({ ...current, [activeProvider]: next }))
       useMediaTaskStore.getState().setCredentialStatus(next)
-      setNotice('已清除 Seedance API Key。')
+      setNotice(meta.deletedNotice)
     } catch (failure) {
       setError(`清除失败：${messageOf(failure)}`)
     } finally {
@@ -86,20 +134,35 @@ export function MediaCredentialPanel({ api = defaultMediaGenAPI }: Props) {
   return (
     <section className="card media-credential-panel" aria-labelledby="media-cred-title">
       <div className="card-head">
-        <span className="card-title" id="media-cred-title">媒体生成凭据（Seedance）</span>
+        <span className="card-title" id="media-cred-title">媒体与语音凭据（DPAPI）</span>
         <span className={`meta-state${status?.configured ? '' : ' warn'}`} role="status">{stateText}</span>
       </div>
+      <div className="media-credential-tabs" role="tablist" aria-label="媒体凭据供应商">
+        {PROVIDERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            className={`version-badge media-credential-tab${activeProvider === item.id ? ' is-active' : ''}`}
+            aria-selected={activeProvider === item.id}
+            disabled={saving}
+            onClick={() => setActiveProvider(item.id)}
+          >
+            {item.tabLabel}
+          </button>
+        ))}
+      </div>
       <p className="media-credential-hint">
-        火山方舟 Ark API Key 使用 Windows DPAPI 加密存于程序目录 <code>data/secrets.dpapi</code>，绝不写入工程或日志。
+        {meta.hint}
       </p>
       <div className="media-credential-row">
         <input
           type="password"
-          aria-label="火山方舟 Seedance API Key"
+          aria-label={meta.inputLabel}
           className="multimodal-input"
           value={apiKeyInput}
           disabled={saving}
-          placeholder="输入火山方舟 Ark API Key"
+          placeholder={meta.placeholder}
           onChange={(event) => setApiKeyInput(event.currentTarget.value)}
         />
         <button

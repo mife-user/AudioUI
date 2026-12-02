@@ -19,6 +19,7 @@ import (
 	"audio-ui/internal/domain/valueobject"
 	"audio-ui/internal/handler"
 	"audio-ui/internal/infra/ffmpeg"
+	"audio-ui/internal/infra/media/aligner"
 	"audio-ui/internal/infra/media/edgetts"
 	"audio-ui/internal/infra/media/openaitts"
 	"audio-ui/internal/infra/paths"
@@ -298,5 +299,203 @@ func TestMediaAudioRealFFmpegDPAPIAndRangeStreamEndToEnd(t *testing.T) {
 	})
 	if err != nil || timing3.AlignSource != valueobject.TimingAlignSRTImport || len(timing3.Segments) != 1 {
 		t.Fatalf("timing3 = %+v, err=%v", timing3, err)
+	}
+}
+
+type cloudASRMockRT struct{}
+
+func (cloudASRMockRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/audio/transcriptions") {
+		body := `{
+			"language": "zh",
+			"duration": 3.0,
+			"segments": [
+				{"text": "第一句识别", "start": 0.1, "end": 1.2},
+				{"text": "第二句识别", "start": 1.8, "end": 2.9}
+			],
+			"words": [
+				{"word": "第一句", "start": 0.1, "end": 0.6},
+				{"word": "识别", "start": 0.6, "end": 1.2},
+				{"word": "第二句", "start": 1.8, "end": 2.3},
+				{"word": "识别", "start": 2.3, "end": 2.9}
+			]
+		}`
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	}
+	return &http.Response{
+		StatusCode: http.StatusNotFound,
+		Body:       io.NopCloser(strings.NewReader("not found")),
+	}, nil
+}
+
+func TestMediaAudioV22SilenceSplitBeatsAndRealignEndToEnd(t *testing.T) {
+	tc, err := ffmpeg.NewLocator("").Locate()
+	if err != nil {
+		t.Skipf("ffmpeg unavailable locally: %v", err)
+	}
+
+	root := t.TempDir()
+	layout, err := paths.NewResolverWith(
+		func() (string, error) { return filepath.Join(root, "audio-ui.exe"), nil },
+		func(string) string { return "" },
+	).Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := paths.Ensure(layout); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a real 3s WAV with two sine bursts separated by silence (0.0-1.0s tone, 1.0-1.8s silence, 1.8-3.0s tone).
+	fixtureDir := t.TempDir()
+	burstWAV := filepath.Join(fixtureDir, "speech_bursts.wav")
+	genCmd := exec.CommandContext(
+		context.Background(),
+		tc.FFmpegPath,
+		"-v", "error", "-y",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=0.9",
+		"-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono:d=0.8",
+		"-f", "lavfi", "-i", "sine=frequency=520:duration=0.3",
+		"-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono:d=0.3",
+		"-f", "lavfi", "-i", "sine=frequency=660:duration=0.7",
+		"-filter_complex", "[0:a][1:a][2:a][3:a][4:a]concat=n=5:v=0:a=1[out]",
+		"-map", "[out]", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
+		burstWAV,
+	)
+	if out, runErr := genCmd.CombinedOutput(); runErr != nil {
+		t.Fatalf("generate burst wav failed: %v (%s)", runErr, string(out))
+	}
+
+	logger := zap.NewNop()
+	projSetup := newProjectSetup(layout, logger, nil)
+	wfSetup := newWorkflowSetup(layout, projSetup.service, nil)
+	secretStore := secrets.NewDPAPISecretStore(layout.SecretsFile)
+	inspector := ffmpeg.NewInspector(layout.FFmpegDir, layout.DataDir)
+	mediaGenSvc := mediagen.New(mediagen.Options{
+		Layout:         layout,
+		Workflow:       wfSetup.service,
+		Artifacts:      persistence.NewArtifactStoreProvider(layout),
+		MediaArtifacts: persistence.NewMediaArtifactStoreProvider(layout),
+		Secrets:        secretStore,
+		Inspector:      inspector,
+	})
+	t.Cleanup(mediaGenSvc.Close)
+
+	mediaSvc := media.New(media.Options{
+		Layout:         layout,
+		Workflow:       wfSetup.service,
+		Artifacts:      persistence.NewArtifactStoreProvider(layout),
+		MediaArtifacts: persistence.NewMediaArtifactStoreProvider(layout),
+		Secrets:        secretStore,
+		Inspector:      inspector,
+		WhisperAligner: aligner.NewWhisperCLIAligner(aligner.WhisperCLIOptions{
+			Locator:   aligner.NewWhisperLocator(layout.WhisperDir),
+			Processor: inspector,
+			TempRoot:  filepath.Join(layout.DataDir, "cache"),
+		}),
+		CloudAligner: aligner.NewCloudASRAligner(aligner.CloudASROptions{
+			HTTPClient: &http.Client{Transport: cloudASRMockRT{}},
+			Secrets:    secretStore,
+		}),
+		SignalAnalyzer: aligner.NewSignalAnalyzer(inspector),
+	})
+	t.Cleanup(mediaSvc.Close)
+	mediaHandler := handler.NewMediaService(mediaSvc)
+
+	ctx := context.Background()
+	proj, err := projSetup.service.New(ctx, "V2-2 真实 FFmpeg 对齐集成")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pAfterNode, err := wfSetup.service.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: proj.ID,
+		Type:      valueobject.NodeTypeAudio,
+		Title:     "本地配音",
+		Params: entity.NodeParams{
+			Instruction: "第一句旁白。第二句旁白。",
+			Audio: &entity.AudioNodeParams{
+				Mode:        valueobject.AudioSourceLocalImport,
+				AlignMode:   valueobject.AudioAlignAuto,
+				ExtractBeat: true,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioNode := pAfterNode.Nodes[len(pAfterNode.Nodes)-1]
+
+	// 1. Local import with auto (offline silence-split + beats via real FFmpeg PCM stream) -> v1
+	if _, err := mediaHandler.ImportLocalAudio(handler.ImportLocalAudioRequest{
+		ProjectID:  proj.ID,
+		NodeID:     audioNode.ID,
+		SourcePath: burstWAV,
+	}); err != nil {
+		t.Fatalf("ImportLocalAudio(auto+beats) error = %v", err)
+	}
+	timing1, err := mediaHandler.GetNodeTiming(handler.GetNodeTimingRequest{
+		ProjectID: proj.ID,
+		NodeID:    audioNode.ID,
+		Version:   1,
+	})
+	if err != nil {
+		t.Fatalf("GetNodeTiming(v1) error = %v", err)
+	}
+	if timing1.AlignSource != valueobject.TimingAlignSilenceSplit || len(timing1.Segments) != 2 || len(timing1.Beats) == 0 {
+		t.Fatalf("unexpected v1 silence+beats timing: %+v", timing1)
+	}
+
+	// 2. Store real Windows DPAPI openai_asr key, switch alignMode=cloud_asr, call RealignAudio -> v2
+	if _, err := secretStore.SetProviderKey(ctx, valueobject.ASRProviderOpenAI, "sk-dpapi-asr-test-4321"); err != nil {
+		t.Fatalf("SetProviderKey(openai_asr) error = %v", err)
+	}
+	if _, err := wfSetup.service.UpdateNodeParams(ctx, audioNode.ID, audioNode.Title, entity.NodeParams{
+		Audio: &entity.AudioNodeParams{
+			Mode:        valueobject.AudioSourceLocalImport,
+			AlignMode:   valueobject.AudioAlignCloudASR,
+			ExtractBeat: true,
+			ASRModel:    "whisper-1",
+		},
+	}, proj.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mediaHandler.RealignAudio(handler.RealignAudioRequest{
+		ProjectID:     proj.ID,
+		NodeID:        audioNode.ID,
+		SourceVersion: 1,
+	}); err != nil {
+		t.Fatalf("RealignAudio(cloud_asr) error = %v", err)
+	}
+	timing2, err := mediaHandler.GetNodeTiming(handler.GetNodeTimingRequest{
+		ProjectID: proj.ID,
+		NodeID:    audioNode.ID,
+		Version:   2,
+	})
+	if err != nil {
+		t.Fatalf("GetNodeTiming(v2) error = %v", err)
+	}
+	if timing2.AlignSource != valueobject.TimingAlignCloudASR || timing2.Granularity != valueobject.TimingGranularityWord || len(timing2.Segments) != 2 || len(timing2.Beats) == 0 {
+		t.Fatalf("unexpected v2 cloud_asr timing: %+v", timing2)
+	}
+
+	// Confirm v2 reused v1's immutable CAS audio blob and /__audioui__/media?asset=srt serves new captions.
+	d1, _ := wfSetup.service.GetNodeAssetVersion(ctx, audioNode.ID, 1, proj.ID)
+	d2, _ := wfSetup.service.GetNodeAssetVersion(ctx, audioNode.ID, 2, proj.ID)
+	var b1, b2 valueobject.AudioBundleManifest
+	_ = json.Unmarshal([]byte(d1.Payload), &b1)
+	_ = json.Unmarshal([]byte(d2.Payload), &b2)
+	if b1.MediaArtifactID != b2.MediaArtifactID {
+		t.Fatalf("expected reused CAS mediaArtifactId: v1=%s v2=%s", b1.MediaArtifactID, b2.MediaArtifactID)
+	}
+	mw := handler.NewNodeMediaMiddleware(func() *mediagen.Service { return mediaGenSvc })(http.NotFoundHandler())
+	reqSRT := httptest.NewRequest(http.MethodGet, handler.NodeMediaHTTPPath+"?projectId="+proj.ID+"&nodeId="+audioNode.ID+"&version=2&asset=srt", nil)
+	recSRT := httptest.NewRecorder()
+	mw.ServeHTTP(recSRT, reqSRT)
+	if recSRT.Code != http.StatusOK || !strings.Contains(recSRT.Body.String(), "第一句识别") {
+		t.Fatalf("unexpected v2 srt response: status=%d body=%q", recSRT.Code, recSRT.Body.String())
 	}
 }

@@ -16,6 +16,8 @@ var (
 	ErrFrameExtractFailed = errors.New("FRAME_EXTRACT_FAILED")
 	ErrAudioTextEmpty     = errors.New("AUDIO_TEXT_EMPTY")
 	ErrTTSSynthesisFailed = errors.New("TTS_SYNTHESIS_FAILED")
+	ErrWhisperUnavailable = errors.New("WHISPER_UNAVAILABLE")
+	ErrAudioAlignFailed   = errors.New("AUDIO_ALIGN_FAILED")
 )
 
 // MediaArtifactStore persists immutable binary media blobs under artifacts/<sha256>/
@@ -99,4 +101,46 @@ type TTSSynthesisResult struct {
 type TTSProvider interface {
 	ProviderID() string
 	Synthesize(ctx context.Context, req TTSSynthesisRequest) (TTSSynthesisResult, error)
+}
+
+// AudioSignalProcessor transcodes audio for offline ASR tools and streams mono PCM16 frames for signal analysis.
+type AudioSignalProcessor interface {
+	TranscodeWAV16kMono(ctx context.Context, inputPath, outputPath string) error
+	StreamMonoPCM16(ctx context.Context, inputPath string, sampleRate int, consume func(samples []int16) error) error
+}
+
+// AudioAlignmentRequest carries validated inputs for speech recognition or forced alignment.
+type AudioAlignmentRequest struct {
+	AudioPath  string
+	DurationMs int64
+	Language   string
+	PromptText string
+	Model      string
+	BaseURL    string
+}
+
+// AudioAlignmentResult returns monotonically ordered segments and optional word timestamps.
+type AudioAlignmentResult struct {
+	Source      valueobject.TimingAlignSource
+	Granularity valueobject.TimingGranularity
+	Language    string
+	Segments    []valueobject.TimingSegment
+}
+
+// SpeechAligner abstracts local Whisper CLI and cloud Whisper ASR alignment backends.
+type SpeechAligner interface {
+	AlignerID() string
+	Available(ctx context.Context) bool
+	Align(ctx context.Context, req AudioAlignmentRequest) (AudioAlignmentResult, error)
+}
+
+// AudioSignalAnalysis carries silence-guided segments and optional music beat anchors.
+type AudioSignalAnalysis struct {
+	Segments []valueobject.TimingSegment
+	Beats    []valueobject.TimingBeat
+}
+
+// AudioSignalAnalyzer performs offline PCM silence splitting and optional beat extraction.
+type AudioSignalAnalyzer interface {
+	Analyze(ctx context.Context, audioPath string, durationMs int64, narration string, wantSilence bool, wantBeats bool) (AudioSignalAnalysis, error)
 }

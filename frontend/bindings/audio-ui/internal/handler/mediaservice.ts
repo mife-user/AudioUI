@@ -32,6 +32,10 @@ export function PreviewAudioSynthesis(request: $models.PreviewAudioSynthesisRequ
     return $Call.ByID(2354295332, request);
 }
 
+export function RealignAudio(request: $models.RealignAudioRequest): $CancellablePromise<entity$0.GraphMutationReceipt> {
+    return $Call.ByID(3005148852, request);
+}
+
 export function SynthesizeAudio(request: $models.SynthesizeAudioRequest): $CancellablePromise<entity$0.GraphMutationReceipt> {
     return $Call.ByID(775109290, request);
 }

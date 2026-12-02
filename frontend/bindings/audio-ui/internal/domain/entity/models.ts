@@ -43,6 +43,8 @@ export interface AudioNodeParams {
     "baseUrl"?: string;
     "alignMode"?: valueobject$0.AudioAlignMode;
     "extractBeat"?: boolean;
+    "asrModel"?: string;
+    "asrBaseUrl"?: string;
 }
 
 /**
