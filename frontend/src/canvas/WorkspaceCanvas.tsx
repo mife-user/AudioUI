@@ -14,6 +14,7 @@ import {
   type NodeMouseHandler,
 } from '@xyflow/react'
 import type { GraphMutationReceipt, Node, NodeParams, RunStartOptions, RunStartResult, WorkspaceSnapshot } from '../../bindings/audio-ui/internal/domain/entity'
+import { mediaAPI as defaultMediaAPI, type MediaAPI } from '../api/media'
 import { mediaGenAPI as defaultMediaGenAPI, type MediaGenAPI } from '../api/mediagen'
 import { startRun as startRunAPI } from '../api/runs'
 import { graphAPI, type GraphAPI, type TopicCandidateFixture } from './graphApi'
@@ -31,6 +32,7 @@ import { CandidateNode } from './CandidateNode'
 import { CanvasContextMenu, type CanvasCreateType } from './CanvasContextMenu'
 import { ChainQuickBar } from './ChainQuickBar'
 import { AgentNode } from './AgentNode'
+import { AudioNode } from './AudioNode'
 import { ImageNode } from './ImageNode'
 import { MultimodalPlaceholderNode } from './MultimodalPlaceholderNode'
 import { ScriptNode } from './ScriptNode'
@@ -47,7 +49,7 @@ const nodeTypes = {
   storyboard: MultimodalPlaceholderNode,
   image: ImageNode,
   image_gen: MultimodalPlaceholderNode,
-  audio: MultimodalPlaceholderNode,
+  audio: AudioNode,
   video_gen: VideoGenNode,
   video_compose: MultimodalPlaceholderNode,
 }
@@ -71,6 +73,7 @@ type Props = {
   onRegisterDraftFlush?: (flush: (projectId: string) => Promise<boolean>) => () => void
   onRegisterNodeLocator?: (locator: NodeLocator) => () => void
   api?: GraphAPI
+  media?: MediaAPI
   mediaGen?: MediaGenAPI
   candidateFixtures?: Record<string, TopicCandidateFixture[]>
   onStartRun?: (nodeId: string, projectId: string, options?: RunStartOptions) => Promise<RunStartResult>
@@ -99,7 +102,7 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api, mediaGen, candidateFixtures, onStartRun, workspaceSyncError }: Props & { api: GraphAPI; mediaGen: MediaGenAPI }) {
+function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api, media, mediaGen, candidateFixtures, onStartRun, workspaceSyncError }: Props & { api: GraphAPI; media: MediaAPI; mediaGen: MediaGenAPI }) {
   const projectId = snapshot.project?.id ?? ''
   const graphNodes = snapshot.nodes ?? []
   const [measuredHandleState, setMeasuredHandleState] = useState<MeasuredHandleState>({ projectId: '', byNode: {} })
@@ -278,6 +281,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       script: 'Script',
       image: '图像',
       video_gen: '视频生成',
+      audio: '配音',
     }
     const titleMap: Record<Exclude<CanvasCreateType, 'topic'>, string> = {
       prompt: '新提示词',
@@ -285,6 +289,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       script: '新脚本',
       image: '新图像',
       video_gen: '新视频生成',
+      audio: '新音频',
     }
     const label = labelMap[type]
     setBusy(true)
@@ -435,6 +440,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       runSubmittingInputNodeIDs,
       candidateErrors,
       candidateLoading,
+      mediaAPI: media,
       mediaGenAPI: mediaGen,
       onUpdateTopicParams: saveNodeParams,
       onUpdateNodeParams: saveNodeParams,
@@ -452,7 +458,7 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
       onLocateNode: locateNode,
       reconnectDropTarget: reconnectDropTarget ?? undefined,
     }),
-    [snapshot, addChild, candidateMap, candidateErrors, candidateLoading, mutationBlocked, paramsEditingDisabled, runSubmittingNodeId, runSubmittingInputNodeIDs, mediaGen, saveNodeParams, startNodeRun, api.getScriptVersion, api.getNodeAssetVersion, registerPromptFlush, registerTopicFlush, registerNodeDraftFlush, flushUpstreamPromptsForNode, syncMutation, onNodeHandlesMeasured, applyNodeLayout, applyNodeCollapsed, locateNode, reconnectDropTarget],
+    [snapshot, addChild, candidateMap, candidateErrors, candidateLoading, mutationBlocked, paramsEditingDisabled, runSubmittingNodeId, runSubmittingInputNodeIDs, media, mediaGen, saveNodeParams, startNodeRun, api.getScriptVersion, api.getNodeAssetVersion, registerPromptFlush, registerTopicFlush, registerNodeDraftFlush, flushUpstreamPromptsForNode, syncMutation, onNodeHandlesMeasured, applyNodeLayout, applyNodeCollapsed, locateNode, reconnectDropTarget],
   )
 
   useEffect(() => {
@@ -753,10 +759,10 @@ function CanvasBody({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFl
   )
 }
 
-export function WorkspaceCanvas({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api = graphAPI, mediaGen = defaultMediaGenAPI, candidateFixtures, onStartRun = startRunAPI, workspaceSyncError }: Props) {
+export function WorkspaceCanvas({ snapshot, onSelectNode, onGraphMutation, onRegisterDraftFlush, onRegisterNodeLocator, api = graphAPI, media = defaultMediaAPI, mediaGen = defaultMediaGenAPI, candidateFixtures, onStartRun = startRunAPI, workspaceSyncError }: Props) {
   return (
     <ReactFlowProvider>
-      <CanvasBody snapshot={snapshot} onSelectNode={onSelectNode} onGraphMutation={onGraphMutation} onRegisterDraftFlush={onRegisterDraftFlush} onRegisterNodeLocator={onRegisterNodeLocator} api={api} mediaGen={mediaGen} candidateFixtures={candidateFixtures} onStartRun={onStartRun} workspaceSyncError={workspaceSyncError} />
+      <CanvasBody snapshot={snapshot} onSelectNode={onSelectNode} onGraphMutation={onGraphMutation} onRegisterDraftFlush={onRegisterDraftFlush} onRegisterNodeLocator={onRegisterNodeLocator} api={api} media={media} mediaGen={mediaGen} candidateFixtures={candidateFixtures} onStartRun={onStartRun} workspaceSyncError={workspaceSyncError} />
     </ReactFlowProvider>
   )
 }

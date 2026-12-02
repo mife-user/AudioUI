@@ -59,6 +59,8 @@ export interface EnvironmentDTO {
     "layout": LayoutDTO;
     "cli": CLIStatusDTO;
     "webview2": WebView2StatusDTO;
+    "ffmpeg": ToolStatusDTO;
+    "whisper": ToolStatusDTO;
     "checkedAt": string;
 }
 
@@ -117,6 +119,12 @@ export interface PreviewVideoGenRequest {
     "selectedEdgeIds"?: string[] | null;
 }
 
+export interface RealignAudioRequest {
+    "projectId": string;
+    "nodeId": string;
+    "sourceVersion"?: number;
+}
+
 export interface ReconnectTargetRequest {
     "projectId": string;
     "expectedEdge": entity$0.Edge;
@@ -140,6 +148,15 @@ export interface SynthesizeAudioRequest {
     "projectId": string;
     "nodeId": string;
     "selectedEdgeIds"?: string[] | null;
+}
+
+export interface ToolStatusDTO {
+    "installed": boolean;
+    "source"?: string;
+    "path"?: string;
+    "modelPath"?: string;
+    "version"?: string;
+    "error"?: string;
 }
 
 export interface WebView2StatusDTO {

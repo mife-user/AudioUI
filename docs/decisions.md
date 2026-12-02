@@ -339,7 +339,7 @@
 
 ## ADR-032 混合视频生成工作台：多模态生成节点、Web 帧组件合成与自检闭环（草案）
 
-- **状态**：草案（2026-11-28 用户已确认 5 项核心架构方向及 `V1-1` 工程格式 v6 持久化字段契约；**`V1` 阶段 `V1-1～V1-4` 均已通过用户验收**（`V1-1`/`V1-2` 于 2026-11-29 验收，`V1-3`/`V1-4` 于 2026-12-02 验收）；2026-12-02 用户确认 `V2` TTS/对齐选型与双轨产物契约，完成 `V2-1` 后端闭环代码与离线自检（见 `docs/dev/evidence/v2-1-audio-tts-contract.md`，**待用户验收**）；`V2-2` 及 `V3～V4` 待推进/实施）。
+- **状态**：草案（2026-11-28 用户已确认 5 项核心架构方向及 `V1-1` 工程格式 v6 持久化字段契约；**`V1` 阶段 `V1-1～V1-4` 均已通过用户验收**（`V1-1`/`V1-2` 于 2026-11-29 验收，`V1-3`/`V1-4` 于 2026-12-02 验收）；2026-12-02 用户确认 `V2` TTS/对齐选型与双轨产物契约，完成 `V2-1` 后端闭环（见 `docs/dev/evidence/v2-1-audio-tts-contract.md`）与 `V2-2` 语音强制对齐器、节拍提取与前端 `AudioNode` 闭环（见 `docs/dev/evidence/v2-2-audio-aligner-ui.md`）代码与离线自检，均**待用户验收**；`V3～V4` 待推进/实施）。
 - **背景**：M2/U14～U25（含 U8 仅离线核对、AC-U-18 未验收）已建成 v5 显式边有向无环图（DAG）、按边版本锁定、CAS 内容寻址存储与本地 Claude Code CLI + MCP 宿主，但若仅串联 `topic → candidate → prompt → agent → script` 输出纯文本 JSON、再依靠狭窄私有 `scene_dsl` 手绘并导出至剪映成片，节点仪式感过重且无法发挥生成式视频模型与现代 Web 动效合成的能力。
 - **决策**：
   - **渐进演进图模型（方案 A）**：保留已验收的 Go v5 DAG、CAS 存储与运行快照机制，演进为 v6 工程模型：`Edge` 采用 `sourcePort + edgeRole + sourceVersion`（默认槽位与默认角色均为 `"default"`，`sourceVersion=0` 表示未绑定），普通边唯一键为 `(sourceNodeId, sourcePort, targetNodeId, edgeRole)`，`edgeRole` 涵盖 `default` / `prompt` / `first_frame` / `last_frame` / `reference_image` / `reference_audio` / `reference_video` / `timeline_clip` / `audio_track`；新增多模态节点（`storyboard`、`image`、`image_gen`、`audio`、`video_gen`、`video_compose`）采用通用 `assetVersions`（绑定轻量 JSON Manifest Artifact），既有 `Script` 节点保留 `scriptVersions` 兼容现有链路。其中 `storyboard` 与 `video_compose` 为专用复合节点（复用 `service/run` 快照锁与 `SubmitRunReply` 事务），`storyboard` 经用户确认后可调用 Go 命令 `ExpandStoryboardSubgraph` 原子展开镜头子图，严守 Agent 不直接调用通用写图工具的不变量。

@@ -32,6 +32,12 @@ M2 图与提示词（M2-00～10 旧模型已验收；M2-11A 本地脚本目标�
 
 ### Added
 
+- RM-020 `V2-2` 语音强制对齐器、FFmpeg 静音切分与节拍提取、Whisper 探测及前端 `AudioNode` 卡片闭环（代码与离线自检完成，2026-12-02，**待用户验收**）：
+  - 扩展 `EnvironmentInfo.Whisper`（`WhisperStatus`）、`AudioNodeParams`（可选 `ASRModel`/`ASRBaseURL` 与安全校验）及 `port.WhisperProbe` / `SpeechAligner` / `AudioSignalProcessor` / `AudioSignalAnalyzer` 端口；
+  - 扩展 `internal/infra/ffmpeg`（`TranscodeWAV16kMono` 与流式 8kHz 单声道 PCM16 读取）并新增 `internal/infra/media/aligner`（仅探测 `<exe>/tools/whisper/` 的 `WhisperProbe`/`WhisperCLIAligner`、读取 DPAPI `openai_asr` 并带安全拨号防 SSRF 的 `CloudASRAligner`、流式静音切分与可选节拍/onset 提取的 `SignalAnalyzer`）；
+  - 扩展 `internal/service/media` 统一对齐降级链（`auto` 零外网费用默认链、`none` 保持 `duration_only`、显式对齐器不可用 fail-closed）、新增 `RealignAudio`（复用 CAS `mediaArtifactId` 不可变追加新版本与 `.srt`）及残留临时目录清理；将 `WhisperProbe` 接入 `system.Service`、`EnvironmentDTO`（新增 `ffmpeg`/`whisper` 状态）与 `--self-check`；重生成 Wails TS 绑定（`8 Services, 61 Methods, 19 Enums, 82 Models`）；
+  - 新增单文件交互原型 `docs/design/v2-2-audio-node-demo.html`、`frontend/src/api/media.ts`、`AudioNode.tsx`（TTS 在线配音 / 本地音频与 SRT 导入 / 对齐与复用 CAS 重对齐 / `<audio>` Range 试听 / 确定性语音与节拍轨 / 词级点击跳转时间轴 / SRT 下载，并接入画布与两级右键新建菜单）、`MediaCredentialPanel.tsx` 三供应商 DPAPI 分页（`seedance`/`openai_tts`/`openai_asr`）及 `EnvironmentPanel.tsx` FFmpeg/Whisper 状态行；
+  - 全量 Go（28 个非 MCP 包 + MCP 包，含真实 FFmpeg 8.1.1 + 静音切分/节拍 + DPAPI `openai_asr` + `RealignAudio` + `asset=srt` 集成闭环）、前端（35 文件 / 317 项、`typecheck`、`lint`、`check:tokens`、`vite build`）、离线 `wails3 build` 与隔离 `--version`/`--self-check` 通过，详见 `docs/dev/evidence/v2-2-audio-aligner-ui.md`。
 - RM-020 `V2-1` `audio` 节点领域契约、`audio_bundle@1` / `timing@1` Schema、纯 Go `edge-tts` / OpenAI 兼容云端 TTS 与本地音频导入后端闭环（代码与离线自检完成，2026-12-02，**待用户验收**）：
   - 扩展 `OutputKind`（`audio_bundle`、`timing`）、`MediaKindSubtitle`（`blob.srt`）、`Layout.WhisperDir`（`<exe>/tools/whisper`）、`AudioNodeParams` 与 `AudioSynthesisPreview`，在 `ValidateStructuredPayload`、`workflow/validate.go` 与 `persistence/project.go` 接入 `audio_bundle@1` / `timing@1` Schema 及音频参数安全校验（HTTPS `BaseURL` 与 IP 段防 SSRF、提供商格式与字符上限边界），新增纯 Go `FormatSRT`（含多段空行归一）/`ParseSRT`/`BuildProportionalSegments`；
   - 扩展 `DPAPISecretStore` 支持 `seedance`、`openai_tts` 与 `openai_asr` 多供应商凭据共存；扩展 `ResolveNodeVersionMedia` 支持 `/__audioui__/media` 读取 `audio_bundle@1` 主音频 Range 流（`asset=primary`）与 `.srt` 字幕流（`asset=srt`）；

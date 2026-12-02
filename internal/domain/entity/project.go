@@ -115,6 +115,8 @@ type AudioNodeParams struct {
 	BaseURL     string                        `json:"baseUrl,omitempty"`
 	AlignMode   valueobject.AudioAlignMode    `json:"alignMode,omitempty"`
 	ExtractBeat bool                          `json:"extractBeat,omitempty"`
+	ASRModel    string                        `json:"asrModel,omitempty"`
+	ASRBaseURL  string                        `json:"asrBaseUrl,omitempty"`
 }
 
 // Round is one applied output of a node. Rounds reference immutable

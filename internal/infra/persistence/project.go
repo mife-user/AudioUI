@@ -349,6 +349,9 @@ func validateProject(project entity.Project) error {
 			); err != nil {
 				return fmt.Errorf("%w: node %s audio params: %v", ErrInvalidProject, node.ID, err)
 			}
+			if err := valueobject.ValidateAudioNodeExtraParams(aud.ASRModel, aud.ASRBaseURL); err != nil {
+				return fmt.Errorf("%w: node %s audio extra params: %v", ErrInvalidProject, node.ID, err)
+			}
 		}
 		for _, round := range node.Rounds {
 			if round.N <= 0 {

@@ -3395,3 +3395,239 @@
   gap: 8px;
   padding-top: 4px;
 }
+
+.media-credential-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.media-credential-tab.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.audio-kind {
+  color: var(--ok);
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.audio-node-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.audio-mode-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  flex-wrap: wrap;
+}
+
+.audio-mode-btn {
+  padding: 3px var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.audio-mode-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.audio-mode-btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.audio-save-indicator {
+  margin-left: auto;
+  font-size: 10px;
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.audio-upstream-bar {
+  display: grid;
+  gap: var(--s1);
+}
+
+.audio-upstream-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.audio-upstream-chip {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.audio-param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s1);
+}
+
+.audio-param-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s1);
+}
+
+.audio-field {
+  display: grid;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-dim);
+  min-width: 0;
+}
+
+.audio-asr-extra {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.audio-result-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--border);
+}
+
+.audio-node-player {
+  width: 100%;
+  height: 36px;
+}
+
+.audio-wave-track {
+  position: relative;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.audio-wave-seg {
+  position: absolute;
+  top: 6px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  border: 1px solid var(--edge);
+}
+
+.audio-wave-seg.is-active {
+  border-color: var(--accent);
+  background: var(--ok-soft);
+}
+
+.audio-beat-tick {
+  position: absolute;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--warn);
+}
+
+.audio-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.audio-srt-link {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 10px;
+  text-decoration: underline;
+}
+
+.audio-timeline-list {
+  display: grid;
+  gap: var(--s1);
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.audio-timeline-cue {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  width: 100%;
+  padding: 6px var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.audio-timeline-cue.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.audio-timeline-cue:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.audio-cue-time {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.audio-cue-text {
+  font-size: 11px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.audio-word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.audio-word-chip {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.audio-word-chip.is-active {
+  border-color: var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.audio-realign-row {
+  display: flex;
+  justify-content: flex-end;
+}

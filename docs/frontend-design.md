@@ -42,6 +42,7 @@
 | 0.2.16 草案 | 2026-11-16 | 记录 U9 Vite 开发专用离线集成 fixture 与验收边界；不改变产品页面交互 |
 | 0.2.17 草案 | 2026-11-16 | 记录 U9 用户最终页面验收通过；AC-U-18 仍未验收 |
 | 0.2.18 草案 | 2026-11-30 | 新增 RM-020 `V1-4` 前端多模态 UI 规格（`ImageNode`、`VideoGenNode`、`MediaCredentialPanel`、具名槽位 Handle、跨槽位改接、多模态逐边版本绑定及本地 CAS 流式预览），附单文件原型 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html)（2026-12-02 用户确认验收通过） |
+| 0.2.19 草案 | 2026-12-02 | 新增 RM-020 `V2-2` 前端 `AudioNode` 试听/逐词时间轴与三供应商 DPAPI 凭据、FFmpeg/Whisper 环境探测展示规格，附单文件原型 [`design/v2-2-audio-node-demo.html`](design/v2-2-audio-node-demo.html)（代码与离线自检完成，待用户验收） |
 
 ---
 
@@ -49,7 +50,7 @@
 
 > **目标交互（M2-11～13；M2-12A 已验收，M2-12B 已验收）**：本地候选节点、只构建任务的提示词、独立 Agent 节点与 `script` 输出版本，见 [4.8](#48-m2-11-13-本地脚本工作流设计已验收) 和[单文件演示](design/m2-11-13-local-flow-demo.html)。云端仍待评估。4.7 及之前说明 M2-00～10 旧模型和已验收行为，不代表新目标已交付。
 >
-> **RM-020 视频工作台重定位草案（2026-11-28，V1-4 已于 2026-12-02 通过用户验收）**：用户已确认专攻视频生成的 5 项核心方向，详见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。`V1-4` 多模态节点卡片（`ImageNode`、`VideoGenNode`）、系统抽屉 `MediaCredentialPanel` 与具名槽位 Handle 连线交互已于 2026-12-02 通过用户验收（单文件原型见 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html) 并在下文 4.12 节登记）；其余 V2～V4 节点（`storyboard`、`image_gen`、`audio`、`video_compose`）继续保留 `MultimodalPlaceholderNode` 降级呈现（`AudioNode` 界面将在 `V2-2` 设计并交付），现行已验收 M2/U1～U25 界面规范保持不变。
+> **RM-020 视频工作台重定位草案（2026-11-28，V1-4 已于 2026-12-02 通过用户验收，V2-2 代码与离线自检完成待用户验收）**：用户已确认专攻视频生成的 5 项核心方向，详见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。`V1-4` 多模态节点卡片（`ImageNode`、`VideoGenNode`）、系统抽屉 `MediaCredentialPanel` 与具名槽位 Handle 连线交互已于 2026-12-02 通过用户验收（单文件原型见 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html) 并在下文 4.12 节登记）；`V2-2` 已交付 `AudioNode` 试听/逐词时间轴卡片、三供应商 DPAPI 凭据标签及 FFmpeg/Whisper 环境探测展示（单文件原型见 [`design/v2-2-audio-node-demo.html`](design/v2-2-audio-node-demo.html) 并在下文 4.13 节登记，待用户验收）；其余 V3～V4 节点（`storyboard`、`image_gen`、`video_compose`）继续保留 `MultimodalPlaceholderNode` 降级呈现，现行已验收 M2/U1～U25 界面规范保持不变。
 
 AudioUI 是一个桌面端节点图工作台。前端承担三件事：
 
@@ -563,6 +564,14 @@ U21 已删除快捷栏创建入口的前端专属代码；画布右键/键盘创
 - **`MediaCredentialPanel`**：挂载于 `SystemDrawer`，用于查看 Seedance 尾号脱敏状态、保存及清除 API Key（Windows DPAPI 存于 `<exe>/data/secrets.dpapi`）。
 - **令牌与动效**：所有新增样式仅使用 `tokens.css` CSS 变量，禁止裸 hex / rgb / rgba，并遵守 `prefers-reduced-motion`。
 
+### 4.13 RM-020 V2-2 配音节点、强制对齐与多供应商凭据界面（代码与离线自检完成，待用户验收）
+
+单文件交互原型见 [`design/v2-2-audio-node-demo.html`](design/v2-2-audio-node-demo.html)（仅本地模拟数据，不连接工程、Agent 或网络）。
+
+- **画布新建与节点替换**：空白画布右键/键盘二级菜单在 `视频生成` 之后追加 `配音`（`audio`）；`WorkspaceCanvas` 将 `audio` 注册为 `AudioNode`，`storyboard`/`image_gen`/`video_compose` 保留 `MultimodalPlaceholderNode`。
+- **`AudioNode`**：常驻左右端口 `audio-input`/`audio-output`（折叠态保持测量）；支持 `TTS 配音`（Edge Neural 零密钥 8 音色 + 自定义 `*Neural`、OpenAI 兼容云端 TTS 与合成前预览确认弹窗及弹窗内就地 DPAPI 保存）与 `本地导入`（音频 + 可选 `.srt` 文件选择、`auto`/`whisper_cli`/`cloud_asr`/`srt_only`/`none` 对齐策略、节拍点提取开关与就地 `openai_asr` 密钥保存）；已有版本区提供多版本 `v1/v2` 切换、`<audio>` 本地 CAS Range 试听、确定性语音区间与节拍锚点视觉轨道、逐句/逐词高亮字幕列表（点击任意句跳转播放进度）、`.srt` 下载链接及「重新对齐当前版本」（`RealignAudio` 复用 CAS 音频追加新不可变版本）。
+- **`MediaCredentialPanel` 与 `EnvironmentPanel`**：系统抽屉内凭据面板升级为三供应商标签（默认 `seedance`，可切换 `openai_tts` 与 `openai_asr`），统一经 Windows DPAPI 落盘 `<exe>/data/secrets.dpapi`；`EnvironmentPanel` 增加可选 `FFmpeg` 与 `Whisper CLI` 探测状态行。
+
 ---
 
 ## 5. 组件清单
@@ -572,7 +581,7 @@ U21 已删除快捷栏创建入口的前端专属代码；画布右键/键盘创
 | `AppShell` | 顶栏 + 主区域 | — | `--bg` `--border` |
 | `Topbar` | 品牌、操作入口 | 默认 | `--bg-elev` |
 | `EnvironmentPanel` | M0 环境自检与路径 | loading/ready/error | `--panel` `--ok` |
-| `MediaCredentialPanel` | V1-4 媒体供应商 DPAPI 密钥管理（系统抽屉内） | unconfigured/configured/saving/error | `--panel` `--ok` `--warn` `--danger` |
+| `MediaCredentialPanel` | V1-4/V2-2 三供应商（Seedance / OpenAI TTS / OpenAI ASR）DPAPI 密钥管理（系统抽屉内） | unconfigured/configured/saving/error | `--panel` `--ok` `--warn` `--danger` |
 | `LogPanel` | M0 最近日志 | loading/empty/error/ready | `--panel-2` `--muted` |
 | `AboutDialog` | M0 版本与环境详情 | closed/open | `--bg-elev` `--border-strong` |
 | `StatusChip` | 环境状态 | ok/warn/error | `--ok` `--warn` `--danger` |
@@ -590,6 +599,7 @@ U21 已删除快捷栏创建入口的前端专属代码；画布右键/键盘创
 | `AgentNode` | 本地运行入口、输出绑定、运行状态及运行前输入选择 | idle/input-select/starting/running/succeeded/failed/interrupted/busy/error | `--panel` `--accent` `--ok` `--danger` |
 | `ScriptNode` | 展示最新正文摘要、全文/历史按需读取及冻结目标待确认入口 | empty/ready/pending/conflict/invalid/error | `--panel` `--warn` `--danger` |
 | `ImageNode` | V1-4 本地图像导入、视频抽帧与多版本 CAS 图像预览 | empty/importing/extracting/ready/stale/locked/error | `--panel` `--accent` `--ok` `--danger` |
+| `AudioNode` | V2-2 TTS 配音、本地音频/SRT 导入、强制对齐与节拍时间轴试听 | empty/preview/synthesizing/importing/realigning/ready/stale/locked/error | `--panel` `--accent` `--ok` `--warn` `--danger` |
 | `VideoGenNode` | V1-4 具名槽位接入、Seedance 参数与费用确认、异步进度、内嵌播放器与尾帧接续 | idle/confirm/submitting/queued/running/downloading/verifying/ready/canceled/error | `--panel` `--accent` `--ok` `--warn` `--danger` |
 | `ScriptVersionList` | 展示不可变脚本版本与来源运行 | empty/ready/selected | `--panel-2` `--muted` |
 | `ScriptResultConfirmation` | 确认追加版本或取消，不覆盖旧版本 | pending/confirming/confirmed/cancelled/conflict | `--warn` `--ok` `--danger` |

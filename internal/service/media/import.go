@@ -156,76 +156,28 @@ func (s *Service) ImportLocalAudio(ctx context.Context, input ImportLocalAudioIn
 	}
 
 	target := snapshot.InputNodes[len(snapshot.InputNodes)-1]
-	lang := ""
-	alignMode := valueobject.AudioAlignAuto
+	aud := entity.AudioNodeParams{}
 	if target.Params.Audio != nil {
-		lang = strings.TrimSpace(target.Params.Audio.Language)
-		if target.Params.Audio.AlignMode != "" {
-			alignMode = target.Params.Audio.AlignMode
-		}
+		aud = *target.Params.Audio
 	}
-
-	var timingManifest valueobject.TimingManifest
-	var transcriptText string
-
-	if rawSRT != "" {
-		segments, err := valueobject.ParseSRT(rawSRT, durationMs)
-		if err != nil {
-			return entity.Project{}, entity.AssetVersion{}, err
-		}
-		lines := make([]string, len(segments))
-		for i, seg := range segments {
-			lines[i] = seg.Text
-		}
-		transcriptText = strings.Join(lines, "\n")
-		timingManifest = valueobject.TimingManifest{
-			SchemaVersion:   1,
-			Kind:            valueobject.OutputKindTiming,
-			AudioArtifactID: audioArt.ID,
-			DurationMs:      durationMs,
-			Granularity:     valueobject.TimingGranularitySegment,
-			AlignSource:     valueobject.TimingAlignSRTImport,
-			Language:        lang,
-			Segments:        segments,
-			CreatedAt:       nowUTC(),
-		}
-	} else if alignMode == valueobject.AudioAlignSRTOnly {
-		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("%w: subtitlePath is required when alignMode is srt_only", valueobject.ErrSubtitleInvalid)
-	} else if alignMode == valueobject.AudioAlignNone {
-		timingManifest = valueobject.TimingManifest{
-			SchemaVersion:   1,
-			Kind:            valueobject.OutputKindTiming,
-			AudioArtifactID: audioArt.ID,
-			DurationMs:      durationMs,
-			Granularity:     valueobject.TimingGranularityDurationOnly,
-			AlignSource:     valueobject.TimingAlignEstimatedProportional,
-			Language:        lang,
-			Segments:        []valueobject.TimingSegment{},
-			CreatedAt:       nowUTC(),
-		}
-	} else {
-		narration, _, err := collectAudioNarrationText(ctx, artifactStore, snapshot, target)
-		if err != nil {
-			return entity.Project{}, entity.AssetVersion{}, err
-		}
-		transcriptText = narration
-		segments := valueobject.BuildProportionalSegments(narration, durationMs)
-		gran := valueobject.TimingGranularitySegment
-		if len(segments) == 0 {
-			gran = valueobject.TimingGranularityDurationOnly
-			segments = []valueobject.TimingSegment{}
-		}
-		timingManifest = valueobject.TimingManifest{
-			SchemaVersion:   1,
-			Kind:            valueobject.OutputKindTiming,
-			AudioArtifactID: audioArt.ID,
-			DurationMs:      durationMs,
-			Granularity:     gran,
-			AlignSource:     valueobject.TimingAlignEstimatedProportional,
-			Language:        lang,
-			Segments:        segments,
-			CreatedAt:       nowUTC(),
-		}
+	narration, _, err := collectAudioNarrationText(taskCtx, artifactStore, snapshot, target)
+	if err != nil {
+		return entity.Project{}, entity.AssetVersion{}, err
+	}
+	timingManifest, transcriptText, err := s.resolveTimingWithAlignment(taskCtx, alignmentInput{
+		AudioArtifactID: audioArt.ID,
+		AudioPath:       stagedPath,
+		DurationMs:      durationMs,
+		AlignMode:       aud.AlignMode,
+		ExtractBeat:     aud.ExtractBeat,
+		Language:        aud.Language,
+		NarrationText:   narration,
+		RawSRT:          rawSRT,
+		ASRModel:        aud.ASRModel,
+		ASRBaseURL:      resolveASRBaseURL(aud),
+	})
+	if err != nil {
+		return entity.Project{}, entity.AssetVersion{}, err
 	}
 
 	timingArt, err := persistTimingArtifact(ctx, artifactStore, input.NodeID, timingManifest)

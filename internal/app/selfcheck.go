@@ -30,6 +30,7 @@ type selfCheckReport struct {
 	CLI         cliReport       `json:"cli"`
 	WebView2    webView2Report  `json:"webview2"`
 	FFmpeg      ffmpegReport    `json:"ffmpeg"`
+	Whisper     whisperReport   `json:"whisper"`
 	OK          bool            `json:"ok"`
 }
 
@@ -56,6 +57,15 @@ type ffmpegReport struct {
 	Error       string `json:"error"`
 }
 
+type whisperReport struct {
+	Installed  bool   `json:"installed"`
+	Source     string `json:"source"`
+	BinaryPath string `json:"binaryPath"`
+	ModelPath  string `json:"modelPath"`
+	Version    string `json:"version"`
+	Error      string `json:"error"`
+}
+
 func runSelfCheck(
 	ctx context.Context,
 	layout valueobject.Layout,
@@ -65,11 +75,32 @@ func runSelfCheck(
 	logger *logging.Logger,
 	ffmpegProbe ...port.FFmpegProbe,
 ) int {
+	var ff port.FFmpegProbe
+	if len(ffmpegProbe) > 0 {
+		ff = ffmpegProbe[0]
+	}
+	return runSelfCheckWithTools(ctx, layout, version, cliProbe, webviewProbe, ff, nil, logger)
+}
+
+func runSelfCheckWithTools(
+	ctx context.Context,
+	layout valueobject.Layout,
+	version string,
+	cliProbe port.CLIProbe,
+	webviewProbe port.WebView2Probe,
+	ffmpegProbe port.FFmpegProbe,
+	whisperProbe port.WhisperProbe,
+	logger *logging.Logger,
+) int {
 	cli := cliProbe.Detect(ctx)
 	webview := webviewProbe.Detect(ctx)
 	var ffmpegStatus valueobject.FFmpegStatus
-	if len(ffmpegProbe) > 0 && ffmpegProbe[0] != nil {
-		ffmpegStatus = ffmpegProbe[0].Detect(ctx)
+	if ffmpegProbe != nil {
+		ffmpegStatus = ffmpegProbe.Detect(ctx)
+	}
+	var whisperStatus valueobject.WhisperStatus
+	if whisperProbe != nil {
+		whisperStatus = whisperProbe.Detect(ctx)
 	}
 
 	directories := map[string]bool{
@@ -109,6 +140,14 @@ func runSelfCheck(
 			FFprobePath: ffmpegStatus.FFprobePath,
 			Version:     ffmpegStatus.Version,
 			Error:       ffmpegStatus.Error,
+		},
+		Whisper: whisperReport{
+			Installed:  whisperStatus.Installed,
+			Source:     whisperStatus.Source,
+			BinaryPath: whisperStatus.BinaryPath,
+			ModelPath:  whisperStatus.ModelPath,
+			Version:    whisperStatus.Version,
+			Error:      whisperStatus.Error,
 		},
 	}
 	report.OK = webview.Installed && directories["data"] && directories["logs"] && directories["webview2"]

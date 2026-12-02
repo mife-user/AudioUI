@@ -16,6 +16,7 @@ type Service struct {
 	cli     port.CLIProbe
 	webview port.WebView2Probe
 	ffmpeg  port.FFmpegProbe
+	whisper port.WhisperProbe
 	logs    port.LogTailer
 
 	mu     sync.Mutex
@@ -44,6 +45,14 @@ func New(
 	}
 }
 
+func (s *Service) WithWhisperProbe(probe port.WhisperProbe) *Service {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.whisper = probe
+	s.cached = nil
+	return s
+}
+
 func (s *Service) Environment(ctx context.Context) valueobject.EnvironmentInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,12 +73,17 @@ func (s *Service) probeLocked(ctx context.Context) valueobject.EnvironmentInfo {
 	if s.ffmpeg != nil {
 		ffmpegStatus = s.ffmpeg.Detect(ctx)
 	}
+	var whisperStatus valueobject.WhisperStatus
+	if s.whisper != nil {
+		whisperStatus = s.whisper.Detect(ctx)
+	}
 	info := valueobject.EnvironmentInfo{
 		Version:   s.version,
 		Layout:    s.layout,
 		CLI:       s.cli.Detect(ctx),
 		WebView2:  s.webview.Detect(ctx),
 		FFmpeg:    ffmpegStatus,
+		Whisper:   whisperStatus,
 		CheckedAt: time.Now(),
 	}
 	s.cached = &info

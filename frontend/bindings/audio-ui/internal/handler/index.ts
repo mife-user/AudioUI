@@ -35,9 +35,11 @@ export type {
     LogEntryDTO,
     PreviewAudioSynthesisRequest,
     PreviewVideoGenRequest,
+    RealignAudioRequest,
     ReconnectTargetRequest,
     SetProviderAPIKeyRequest,
     StartVideoGenRequest,
     SynthesizeAudioRequest,
+    ToolStatusDTO,
     WebView2StatusDTO
 } from "./models.js";
