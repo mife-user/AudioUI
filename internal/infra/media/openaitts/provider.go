@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"audio-ui/internal/domain/port"
 	"audio-ui/internal/domain/valueobject"
@@ -43,12 +46,71 @@ func NewProvider(opts Options) *Provider {
 	}
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: defaultHTTPTimeout}
+		baseTransport, ok := http.DefaultTransport.(*http.Transport)
+		var transport *http.Transport
+		if ok {
+			transport = baseTransport.Clone()
+		} else {
+			transport = &http.Transport{}
+		}
+		dialer := &net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}
+		transport.DialContext = newSafeDialContext(net.DefaultResolver.LookupIPAddr, dialer.DialContext)
+		client = &http.Client{
+			Timeout:   defaultHTTPTimeout,
+			Transport: transport,
+		}
+	}
+	// Clone client config so CheckRedirect never mutates caller-supplied http.Client.
+	cloned := *client
+	cloned.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return errors.New("redirects are forbidden for openai_tts")
 	}
 	return &Provider{
 		defaultBaseURL: baseURL,
-		httpClient:     client,
+		httpClient:     &cloned,
 		secrets:        opts.Secrets,
+	}
+}
+
+func newSafeDialContext(
+	lookup func(ctx context.Context, host string) ([]net.IPAddr, error),
+	dial func(ctx context.Context, network, addr string) (net.Conn, error),
+) func(ctx context.Context, network, address string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid target address %q: %v", valueobject.ErrAudioParamInvalid, address, err)
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			if valueobject.IsDisallowedAudioEndpointIP(ip) {
+				return nil, fmt.Errorf("%w: disallowed target IP %s", valueobject.ErrAudioParamInvalid, ip.String())
+			}
+			return dial(ctx, network, net.JoinHostPort(ip.String(), port))
+		}
+		ips, err := lookup(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("%w: host %q resolved to no IP addresses", valueobject.ErrAudioParamInvalid, host)
+		}
+		for _, addr := range ips {
+			if valueobject.IsDisallowedAudioEndpointIP(addr.IP) {
+				return nil, fmt.Errorf("%w: host %q resolved to disallowed IP %s", valueobject.ErrAudioParamInvalid, host, addr.IP.String())
+			}
+		}
+		var lastErr error
+		for _, addr := range ips {
+			conn, dialErr := dial(ctx, network, net.JoinHostPort(addr.IP.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
 	}
 }
 
@@ -79,6 +141,12 @@ func (p *Provider) Synthesize(ctx context.Context, req port.TTSSynthesisRequest)
 	if text == "" {
 		return port.TTSSynthesisResult{}, fmt.Errorf("%w: narration text is empty", port.ErrAudioTextEmpty)
 	}
+	if runeCount := utf8.RuneCountInString(text); runeCount > valueobject.MaxOpenAITTSInputRunes {
+		return port.TTSSynthesisResult{}, fmt.Errorf("%w: openai_tts input exceeds %d characters (got %d)", valueobject.ErrAudioParamInvalid, valueobject.MaxOpenAITTSInputRunes, runeCount)
+	}
+	if req.PitchHz != 0 || req.VolumePct != 0 {
+		return port.TTSSynthesisResult{}, fmt.Errorf("%w: openai_tts does not support pitchHz or volumePct adjustments", valueobject.ErrAudioParamInvalid)
+	}
 	if strings.TrimSpace(req.OutputPath) == "" {
 		return port.TTSSynthesisResult{}, fmt.Errorf("%w: outputPath is required", port.ErrInvalidInput)
 	}
@@ -90,15 +158,14 @@ func (p *Provider) Synthesize(ctx context.Context, req port.TTSSynthesisRequest)
 	}
 
 	baseURL := strings.TrimSpace(req.BaseURL)
-	if baseURL != "" {
-		validated, err := valueobject.ValidateAudioBaseURL(baseURL)
-		if err != nil {
-			return port.TTSSynthesisResult{}, err
-		}
-		baseURL = validated
-	} else {
+	if baseURL == "" {
 		baseURL = p.defaultBaseURL
 	}
+	validatedBaseURL, err := valueobject.ValidateAudioBaseURL(baseURL)
+	if err != nil {
+		return port.TTSSynthesisResult{}, err
+	}
+	baseURL = validatedBaseURL
 
 	model := strings.TrimSpace(req.Model)
 	if model == "" {

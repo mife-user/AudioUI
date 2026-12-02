@@ -31,7 +31,7 @@ func buildTimingFromTTSBoundaries(
 
 	switch {
 	case len(clampedSentences) > 0:
-		segments = attachWordsToSentences(clampedSentences, clampedWords)
+		segments = attachWordsToSentences(clampedSentences, clampedWords, durationMs)
 		if hasAnyWord(segments) {
 			granularity = valueobject.TimingGranularityWord
 		}
@@ -66,6 +66,7 @@ func clampWords(raw []port.TTSWordBoundary, durationMs int64) []valueobject.Timi
 	}
 	out := make([]valueobject.TimingWord, 0, len(raw))
 	var prevStart int64
+	var prevEnd int64
 	for _, w := range raw {
 		txt := strings.TrimSpace(w.Text)
 		if txt == "" {
@@ -85,6 +86,9 @@ func clampWords(raw []port.TTSWordBoundary, durationMs int64) []valueobject.Timi
 		if end > durationMs {
 			end = durationMs
 		}
+		if len(out) > 0 && start < prevEnd && end > prevEnd && prevEnd < durationMs {
+			start = prevEnd
+		}
 		if end <= start {
 			if start+1 <= durationMs {
 				end = start + 1
@@ -96,6 +100,7 @@ func clampWords(raw []port.TTSWordBoundary, durationMs int64) []valueobject.Timi
 			}
 		}
 		prevStart = start
+		prevEnd = end
 		out = append(out, valueobject.TimingWord{
 			Text:    txt,
 			StartMs: start,
@@ -111,6 +116,7 @@ func clampSentences(raw []port.TTSSentenceBoundary, durationMs int64) []valueobj
 	}
 	out := make([]valueobject.TimingSegment, 0, len(raw))
 	var prevStart int64
+	var prevEnd int64
 	for _, s := range raw {
 		txt := strings.TrimSpace(s.Text)
 		if txt == "" {
@@ -130,6 +136,9 @@ func clampSentences(raw []port.TTSSentenceBoundary, durationMs int64) []valueobj
 		if end > durationMs {
 			end = durationMs
 		}
+		if len(out) > 0 && start < prevEnd && end > prevEnd && prevEnd < durationMs {
+			start = prevEnd
+		}
 		if end <= start {
 			if start+1 <= durationMs {
 				end = start + 1
@@ -138,6 +147,7 @@ func clampSentences(raw []port.TTSSentenceBoundary, durationMs int64) []valueobj
 			}
 		}
 		prevStart = start
+		prevEnd = end
 		out = append(out, valueobject.TimingSegment{
 			Index:   len(out),
 			Text:    txt,
@@ -148,19 +158,38 @@ func clampSentences(raw []port.TTSSentenceBoundary, durationMs int64) []valueobj
 	return out
 }
 
-func attachWordsToSentences(sentences []valueobject.TimingSegment, words []valueobject.TimingWord) []valueobject.TimingSegment {
+func attachWordsToSentences(sentences []valueobject.TimingSegment, words []valueobject.TimingWord, durationMs int64) []valueobject.TimingSegment {
 	if len(words) == 0 {
 		return sentences
 	}
-	out := make([]valueobject.TimingSegment, len(sentences))
-	copy(out, sentences)
+	result := make([]valueobject.TimingSegment, 0, len(sentences)+2)
 	wIdx := 0
-	for i := range out {
-		seg := &out[i]
+	for i := range sentences {
+		seg := sentences[i]
+
+		// Preserve any orphan words that precede this sentence boundary (e.g., gap between chunks).
+		var gapWords []valueobject.TimingWord
+		for wIdx < len(words) && words[wIdx].StartMs < seg.StartMs {
+			w := words[wIdx]
+			wIdx++
+			if w.EndMs > seg.StartMs {
+				w.EndMs = seg.StartMs
+			}
+			if w.EndMs > w.StartMs {
+				gapWords = append(gapWords, w)
+			}
+		}
+		if len(gapWords) > 0 {
+			result = append(result, groupWordsIntoSegments(gapWords, seg.StartMs)...)
+		}
+
 		var prevWordStart int64
 		for wIdx < len(words) {
 			w := words[wIdx]
-			if i+1 < len(out) && w.StartMs >= out[i+1].StartMs {
+			if i+1 < len(sentences) && w.StartMs >= sentences[i+1].StartMs {
+				break
+			}
+			if w.StartMs >= seg.EndMs {
 				break
 			}
 			wIdx++
@@ -189,8 +218,18 @@ func attachWordsToSentences(sentences []valueobject.TimingSegment, words []value
 				EndMs:   we,
 			})
 		}
+		result = append(result, seg)
 	}
-	return out
+
+	// Preserve any trailing words beyond the last SentenceBoundary (e.g., chunk without sentence metadata).
+	if wIdx < len(words) {
+		result = append(result, groupWordsIntoSegments(words[wIdx:], durationMs)...)
+	}
+
+	for i := range result {
+		result[i].Index = i
+	}
+	return result
 }
 
 func groupWordsIntoSegments(words []valueobject.TimingWord, durationMs int64) []valueobject.TimingSegment {
@@ -207,7 +246,12 @@ func groupWordsIntoSegments(words []valueobject.TimingWord, durationMs int64) []
 			return
 		}
 		segStart := cur[0].StartMs
-		segEnd := cur[len(cur)-1].EndMs
+		segEnd := cur[0].EndMs
+		for _, w := range cur[1:] {
+			if w.EndMs > segEnd {
+				segEnd = w.EndMs
+			}
+		}
 		if segEnd > durationMs {
 			segEnd = durationMs
 		}
@@ -220,15 +264,25 @@ func groupWordsIntoSegments(words []valueobject.TimingWord, durationMs int64) []
 			}
 		}
 		parts := make([]string, len(cur))
+		wordsCopy := make([]valueobject.TimingWord, 0, len(cur))
 		for i, w := range cur {
 			parts[i] = w.Text
+			if w.EndMs > segEnd {
+				w.EndMs = segEnd
+			}
+			if w.StartMs < segStart {
+				w.StartMs = segStart
+			}
+			if w.EndMs > w.StartMs {
+				wordsCopy = append(wordsCopy, w)
+			}
 		}
 		segments = append(segments, valueobject.TimingSegment{
 			Index:   len(segments),
 			Text:    joinWordTexts(parts),
 			StartMs: segStart,
 			EndMs:   segEnd,
-			Words:   append([]valueobject.TimingWord(nil), cur...),
+			Words:   wordsCopy,
 		})
 		cur = nil
 	}

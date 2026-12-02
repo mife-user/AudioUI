@@ -26,6 +26,7 @@ const (
 	MinAudioVolumePct       = -50
 	MaxAudioVolumePct       = 50
 	MaxTTSInputRunes        = 20000
+	MaxOpenAITTSInputRunes  = 4096
 )
 
 var (
@@ -180,6 +181,7 @@ type AudioTTSInputCheck struct {
 	Format    AudioOutputFormat
 	Language  string
 	BaseURL   string
+	RuneCount int
 }
 
 // NormalizedAudioTTSParams contains validated defaults ready for a TTSProvider.
@@ -193,6 +195,35 @@ type NormalizedAudioTTSParams struct {
 	Format    AudioOutputFormat
 	Language  string
 	BaseURL   string
+}
+
+// IsDisallowedAudioEndpointIP reports whether ip belongs to loopback, private,
+// link-local, multicast, unspecified, CGNAT, or benchmarking ranges unsuitable
+// for outbound TTS endpoints.
+func IsDisallowedAudioEndpointIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	if len(ip) == net.IPv4len {
+		if ip[0] == 0 {
+			return true
+		}
+		// 100.64.0.0/10 (RFC 6598 CGNAT)
+		if ip[0] == 100 && ip[1]&0xC0 == 64 {
+			return true
+		}
+		// 198.18.0.0/15 (RFC 2544 benchmarking)
+		if ip[0] == 198 && (ip[1] == 18 || ip[1] == 19) {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateAudioBaseURL enforces HTTPS and rejects embedded credentials, fragments,
@@ -224,7 +255,7 @@ func ValidateAudioBaseURL(raw string) (string, error) {
 		return "", fmt.Errorf("%w: baseUrl must not target localhost", ErrAudioParamInvalid)
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+		if IsDisallowedAudioEndpointIP(ip) {
 			return "", fmt.Errorf("%w: baseUrl must not target private or loopback IP", ErrAudioParamInvalid)
 		}
 	}
@@ -286,9 +317,13 @@ func ValidateAudioNodeParams(
 	}
 	trimmedModel := strings.TrimSpace(model)
 	trimmedVoice := strings.TrimSpace(voice)
+	isTTSMode := mode == "" || mode == AudioSourceTTS
 	if effectiveProvider == TTSProviderEdge {
 		if trimmedVoice != "" && !edgeVoicePattern.MatchString(trimmedVoice) {
 			return fmt.Errorf("%w: invalid edge_tts voice %q", ErrAudioParamInvalid, voice)
+		}
+		if isTTSMode && format != "" && format.Normalize() != AudioFormatMP3 {
+			return fmt.Errorf("%w: edge_tts only supports mp3 output (got %q)", ErrAudioParamInvalid, format)
 		}
 	} else if effectiveProvider == TTSProviderOpenAI {
 		if trimmedModel != "" && !openAIModelPattern.MatchString(trimmedModel) {
@@ -296,6 +331,18 @@ func ValidateAudioNodeParams(
 		}
 		if trimmedVoice != "" && !openAIVoicePattern.MatchString(trimmedVoice) {
 			return fmt.Errorf("%w: invalid openai_tts voice %q", ErrAudioParamInvalid, voice)
+		}
+		if isTTSMode {
+			if format != "" {
+				switch format.Normalize() {
+				case AudioFormatMP3, AudioFormatWAV, AudioFormatFLAC, AudioFormatAAC:
+				default:
+					return fmt.Errorf("%w: openai_tts supports mp3/wav/flac/aac (got %q)", ErrAudioParamInvalid, format)
+				}
+			}
+			if pitchHz != 0 || volumePct != 0 {
+				return fmt.Errorf("%w: openai_tts does not support pitchHz or volumePct adjustments", ErrAudioParamInvalid)
+			}
 		}
 	}
 	return nil
@@ -325,6 +372,9 @@ func NormalizeAndValidateAudioTTSInput(in AudioTTSInputCheck) (NormalizedAudioTT
 	}
 	if in.VolumePct < MinAudioVolumePct || in.VolumePct > MaxAudioVolumePct {
 		return NormalizedAudioTTSParams{}, fmt.Errorf("%w: volumePct %d out of range [%d, %d]", ErrAudioParamInvalid, in.VolumePct, MinAudioVolumePct, MaxAudioVolumePct)
+	}
+	if in.RuneCount > MaxTTSInputRunes {
+		return NormalizedAudioTTSParams{}, fmt.Errorf("%w: narration text exceeds %d characters (got %d)", ErrAudioParamInvalid, MaxTTSInputRunes, in.RuneCount)
 	}
 
 	format := in.Format.Normalize()
@@ -359,6 +409,12 @@ func NormalizeAndValidateAudioTTSInput(in AudioTTSInputCheck) (NormalizedAudioTT
 			model = "edge-neural"
 		}
 	case TTSProviderOpenAI:
+		if in.PitchHz != 0 || in.VolumePct != 0 {
+			return NormalizedAudioTTSParams{}, fmt.Errorf("%w: openai_tts does not support pitchHz or volumePct adjustments", ErrAudioParamInvalid)
+		}
+		if in.RuneCount > MaxOpenAITTSInputRunes {
+			return NormalizedAudioTTSParams{}, fmt.Errorf("%w: openai_tts input exceeds %d characters (got %d)", ErrAudioParamInvalid, MaxOpenAITTSInputRunes, in.RuneCount)
+		}
 		if model == "" {
 			model = DefaultOpenAITTSModel
 		}

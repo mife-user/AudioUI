@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 )
 
 var (
@@ -194,6 +195,11 @@ func validateAudioBundleManifest(object map[string]any) error {
 			return err
 		}
 	}
+	formatRaw, _ := object["format"].(string)
+	formatVal := AudioOutputFormat(formatRaw)
+	if !formatVal.Valid() || string(formatVal) != formatRaw {
+		return fmt.Errorf("%w: invalid audio format %q", ErrSchemaInvalid, formatRaw)
+	}
 	modeRaw, err := requireNonEmptyStringFieldValue(object, "sourceMode")
 	if err != nil {
 		return err
@@ -260,10 +266,14 @@ func validateTimingManifest(object map[string]any) error {
 	if !ok {
 		return fmt.Errorf("%w: segments must be an array", ErrSchemaInvalid)
 	}
+	if gran == TimingGranularityDurationOnly && len(rawSegments) != 0 {
+		return fmt.Errorf("%w: segments must be empty for granularity %q", ErrSchemaInvalid, gran)
+	}
 	if gran != TimingGranularityDurationOnly && len(rawSegments) == 0 {
 		return fmt.Errorf("%w: segments must be non-empty for granularity %q", ErrSchemaInvalid, gran)
 	}
 	var prevSegStart int64
+	totalWords := 0
 	for i, item := range rawSegments {
 		seg, ok := item.(map[string]any)
 		if !ok {
@@ -297,6 +307,7 @@ func validateTimingManifest(object map[string]any) error {
 			if !ok {
 				return fmt.Errorf("%w: segments[%d].words must be an array", ErrSchemaInvalid, i)
 			}
+			totalWords += len(words)
 			var prevWordStart int64
 			for j, wItem := range words {
 				word, ok := wItem.(map[string]any)
@@ -324,6 +335,9 @@ func validateTimingManifest(object map[string]any) error {
 			}
 		}
 	}
+	if gran == TimingGranularityWord && totalWords == 0 {
+		return fmt.Errorf("%w: granularity %q requires at least one word boundary", ErrSchemaInvalid, gran)
+	}
 
 	if rawBeats, hasBeats := object["beats"]; hasBeats && rawBeats != nil {
 		beats, ok := rawBeats.([]any)
@@ -345,6 +359,16 @@ func validateTimingManifest(object map[string]any) error {
 			}
 			if k > 0 && atMs <= prevBeat {
 				return fmt.Errorf("%w: beats[%d].atMs %d must strictly increase after %d", ErrSchemaInvalid, k, atMs, prevBeat)
+			}
+			if rawStrength, hasStrength := beat["strength"]; hasStrength && rawStrength != nil {
+				num, ok := rawStrength.(json.Number)
+				if !ok {
+					return fmt.Errorf("%w: beats[%d].strength must be a number", ErrSchemaInvalid, k)
+				}
+				val, err := num.Float64()
+				if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || val < 0 {
+					return fmt.Errorf("%w: beats[%d].strength must be a non-negative finite number", ErrSchemaInvalid, k)
+				}
 			}
 			prevBeat = atMs
 		}

@@ -167,3 +167,57 @@ func TestEdgeTTSSynthesizeErrors(t *testing.T) {
 		t.Fatalf("empty audio stream err = %v, want TTS_SYNTHESIS_FAILED", err)
 	}
 }
+
+func TestEdgeTTSSynthesizeChunkOffsetIncludesTrailingSilenceCBRDuration(t *testing.T) {
+	session := 0
+	// 8400 bytes at 48kbps CBR (6000 bytes/s) = 1400ms physical duration (1000ms speech + 400ms silence).
+	cbrChunk1 := make([]byte, 8400)
+	cbrChunk2 := make([]byte, 3600)
+
+	synth := NewSynthesizer(Options{
+		ChunkSize: 8,
+		Dial: func(_ context.Context, _ string, _ http.Header) (WSConn, error) {
+			idx := session
+			session++
+			if idx == 0 {
+				return &fakeWSConn{
+					frames: []fakeWSFrame{
+						{
+							isBinary: false,
+							payload:  []byte("Path:audio.metadata\r\n\r\n{\"Metadata\":[{\"Type\":\"WordBoundary\",\"Data\":{\"Offset\":0,\"Duration\":10000000,\"text\":{\"Text\":\"第一段\"}}}]}"),
+						},
+						makeAudioBinaryFrame(cbrChunk1),
+						{isBinary: false, payload: []byte("Path:turn.end\r\n\r\n")},
+					},
+				}, nil
+			}
+			return &fakeWSConn{
+				frames: []fakeWSFrame{
+					{
+						isBinary: false,
+						payload:  []byte("Path:audio.metadata\r\n\r\n{\"Metadata\":[{\"Type\":\"WordBoundary\",\"Data\":{\"Offset\":0,\"Duration\":5000000,\"text\":{\"Text\":\"第二段\"}}}]}"),
+					},
+					makeAudioBinaryFrame(cbrChunk2),
+					{isBinary: false, payload: []byte("Path:turn.end\r\n\r\n")},
+				},
+			}, nil
+		},
+	})
+
+	res, err := synth.Synthesize(context.Background(), port.TTSSynthesisRequest{
+		TaskID:     "mt_cbr",
+		Voice:      valueobject.DefaultEdgeTTSVoice,
+		Text:       "第一段内容。第二段内容。",
+		Format:     valueobject.AudioFormatMP3,
+		OutputPath: filepath.Join(t.TempDir(), "cbr.mp3"),
+	})
+	if err != nil {
+		t.Fatalf("Synthesize() error = %v", err)
+	}
+	if len(res.Words) != 2 {
+		t.Fatalf("expected 2 words, got %+v", res.Words)
+	}
+	if res.Words[1].StartMs != 1400 || res.Words[1].EndMs != 1900 {
+		t.Fatalf("second chunk offset = [%d, %d], want [1400, 1900] (including 400ms trailing silence)", res.Words[1].StartMs, res.Words[1].EndMs)
+	}
+}

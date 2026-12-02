@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -132,5 +133,78 @@ func TestOpenAITTSErrorRedactsSecretAndRejectsMissingKey(t *testing.T) {
 	})
 	if !errors.Is(err, port.ErrSecretNotConfigured) {
 		t.Fatalf("missing key err = %v, want SECRET_NOT_CONFIGURED", err)
+	}
+}
+
+func TestOpenAITTSBlocksRedirectsDisallowedDialIPsAndParamLimits(t *testing.T) {
+	calls := 0
+	redirectClient := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				hdr := make(http.Header)
+				hdr.Set("Location", "http://127.0.0.1:8080/steal")
+				return &http.Response{
+					StatusCode: http.StatusTemporaryRedirect,
+					Header:     hdr,
+					Body:       io.NopCloser(strings.NewReader("redirect")),
+					Request:    r,
+				}, nil
+			}
+			t.Fatalf("redirect target was unexpectedly followed: %s", r.URL.String())
+			return nil, errors.New("unexpected follow")
+		}),
+	}
+	provider := NewProvider(Options{
+		HTTPClient: redirectClient,
+		Secrets:    &fakeSecretStore{keys: map[string]string{valueobject.TTSProviderOpenAI: "sk-secret-redirect-test"}},
+	})
+	if _, err := provider.Synthesize(context.Background(), port.TTSSynthesisRequest{
+		Text:       "redirect guard test",
+		Format:     valueobject.AudioFormatMP3,
+		BaseURL:    "https://gateway.example.com/v1",
+		OutputPath: filepath.Join(t.TempDir(), "redir.mp3"),
+	}); !errors.Is(err, port.ErrTTSSynthesisFailed) {
+		t.Fatalf("redirect err = %v, want TTS_SYNTHESIS_FAILED", err)
+	}
+	if calls != 1 {
+		t.Fatalf("expected exactly 1 HTTP request before blocking redirect, got %d", calls)
+	}
+
+	// Verify input length > 4096 and non-zero pitchHz are rejected before any HTTP call.
+	if _, err := provider.Synthesize(context.Background(), port.TTSSynthesisRequest{
+		Text:       strings.Repeat("字", valueobject.MaxOpenAITTSInputRunes+1),
+		Format:     valueobject.AudioFormatMP3,
+		OutputPath: filepath.Join(t.TempDir(), "too_long.mp3"),
+	}); !errors.Is(err, valueobject.ErrAudioParamInvalid) {
+		t.Fatalf("too long input err = %v, want AUDIO_PARAM_INVALID", err)
+	}
+	if _, err := provider.Synthesize(context.Background(), port.TTSSynthesisRequest{
+		Text:       "hello",
+		PitchHz:    10,
+		Format:     valueobject.AudioFormatMP3,
+		OutputPath: filepath.Join(t.TempDir(), "pitch.mp3"),
+	}); !errors.Is(err, valueobject.ErrAudioParamInvalid) {
+		t.Fatalf("non-zero pitch err = %v, want AUDIO_PARAM_INVALID", err)
+	}
+
+	// Verify safe dialer rejects domains resolving to loopback, private, or CGNAT IPs.
+	for _, resolvedIP := range []string{"127.0.0.1", "192.168.1.20", "100.64.2.3"} {
+		dialed := false
+		safeDial := newSafeDialContext(
+			func(_ context.Context, _ string) ([]net.IPAddr, error) {
+				return []net.IPAddr{{IP: net.ParseIP(resolvedIP)}}, nil
+			},
+			func(_ context.Context, _, _ string) (net.Conn, error) {
+				dialed = true
+				return nil, nil
+			},
+		)
+		if _, err := safeDial(context.Background(), "tcp", "rebind.example.com:443"); !errors.Is(err, valueobject.ErrAudioParamInvalid) {
+			t.Fatalf("safeDial(%s) err = %v, want AUDIO_PARAM_INVALID", resolvedIP, err)
+		}
+		if dialed {
+			t.Fatalf("safeDial(%s) unexpectedly dialed disallowed IP", resolvedIP)
+		}
 	}
 }

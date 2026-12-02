@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"audio-ui/internal/domain/entity"
 	"audio-ui/internal/domain/port"
@@ -415,5 +416,229 @@ func TestImportLocalAudioWithSRTDurationOnlyAndSecurityRejections(t *testing.T) 
 		SourcePath: secretsAudio,
 	}); !errors.Is(err, port.ErrInvalidInput) {
 		t.Fatalf("secrets.* path err = %v, want INVALID_INPUT", err)
+	}
+}
+
+func TestImportWAVThenSwitchBackToDefaultEdgeTTSSucceeds(t *testing.T) {
+	ctx := context.Background()
+	edgeFake := &fakeTTSProvider{
+		id: valueobject.TTSProviderEdge,
+		words: []port.TTSWordBoundary{
+			{Text: "回到", StartMs: 0, EndMs: 500},
+			{Text: "配音", StartMs: 500, EndMs: 1200},
+		},
+		sentences: []port.TTSSentenceBoundary{
+			{Text: "回到配音", StartMs: 0, EndMs: 1200},
+		},
+	}
+	_, _, wfSvc, mediaSvc, proj := setupMediaTestEnv(t, &fakeAudioInspector{durationMs: 1200}, edgeFake, nil, &fakeSecrets{keys: map[string]string{}})
+
+	pAfterAudio, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: proj.ID,
+		Type:      valueobject.NodeTypeAudio,
+		Title:     "混合音频节点",
+		Params:    entity.NodeParams{Instruction: "回到配音"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioNode := pAfterAudio.Nodes[len(pAfterAudio.Nodes)-1]
+
+	wavPath := filepath.Join(t.TempDir(), "voice.wav")
+	if err := os.WriteFile(wavPath, []byte("RIFF_WAV_DATA"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := mediaSvc.ImportLocalAudio(ctx, media.ImportLocalAudioInput{
+		ProjectID:  proj.ID,
+		NodeID:     audioNode.ID,
+		SourcePath: wavPath,
+	}); err != nil {
+		t.Fatalf("ImportLocalAudio(wav) error = %v", err)
+	}
+
+	// Switching back to default edge_tts without resetting format must succeed.
+	preview, err := mediaSvc.PreviewAudioSynthesis(ctx, proj.ID, audioNode.ID, nil)
+	if err != nil {
+		t.Fatalf("PreviewAudioSynthesis after wav import error = %v", err)
+	}
+	if preview.Provider != valueobject.TTSProviderEdge || preview.Format != valueobject.AudioFormatMP3 {
+		t.Fatalf("unexpected preview after wav import: %+v", preview)
+	}
+	if _, v2, err := mediaSvc.SynthesizeAudio(ctx, media.SynthesizeAudioInput{
+		ProjectID: proj.ID,
+		NodeID:    audioNode.ID,
+	}); err != nil || v2.N != 2 {
+		t.Fatalf("SynthesizeAudio after wav import failed: v=%+v err=%v", v2, err)
+	}
+}
+
+func TestSynthesizeAudioPreservesTrailingWordsWithoutSentenceBoundary(t *testing.T) {
+	ctx := context.Background()
+	edgeFake := &fakeTTSProvider{
+		id: valueobject.TTSProviderEdge,
+		words: []port.TTSWordBoundary{
+			{Text: "第一句", StartMs: 0, EndMs: 1000},
+			{Text: "第二段", StartMs: 1200, EndMs: 2000},
+			{Text: "无句边界。", StartMs: 2000, EndMs: 2800},
+		},
+		sentences: []port.TTSSentenceBoundary{
+			{Text: "第一句", StartMs: 0, EndMs: 1000},
+		},
+	}
+	_, _, wfSvc, mediaSvc, proj := setupMediaTestEnv(t, &fakeAudioInspector{durationMs: 3000}, edgeFake, nil, &fakeSecrets{keys: map[string]string{}})
+
+	pAfterAudio, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: proj.ID,
+		Type:      valueobject.NodeTypeAudio,
+		Title:     "分块字幕测试",
+		Params:    entity.NodeParams{Instruction: "第一句。第二段无句边界。"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioNode := pAfterAudio.Nodes[len(pAfterAudio.Nodes)-1]
+
+	if _, _, err := mediaSvc.SynthesizeAudio(ctx, media.SynthesizeAudioInput{
+		ProjectID: proj.ID,
+		NodeID:    audioNode.ID,
+	}); err != nil {
+		t.Fatalf("SynthesizeAudio error = %v", err)
+	}
+	timing, err := mediaSvc.GetNodeTiming(ctx, proj.ID, audioNode.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(timing.Segments) != 2 {
+		t.Fatalf("expected 2 segments (sentence + trailing words), got %d: %+v", len(timing.Segments), timing.Segments)
+	}
+	if timing.Segments[1].Index != 1 || !strings.Contains(timing.Segments[1].Text, "第二段") || len(timing.Segments[1].Words) != 2 {
+		t.Fatalf("unexpected trailing segment: %+v", timing.Segments[1])
+	}
+}
+
+func TestImportLocalAudioRespectsAlignModeNoneAndSRTOnly(t *testing.T) {
+	ctx := context.Background()
+	_, _, wfSvc, mediaSvc, proj := setupMediaTestEnv(t, &fakeAudioInspector{durationMs: 4000}, nil, nil, &fakeSecrets{keys: map[string]string{}})
+
+	wavPath := filepath.Join(t.TempDir(), "bgm.wav")
+	if err := os.WriteFile(wavPath, []byte("RIFF_BGM"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	pAfterNone, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: proj.ID,
+		Type:      valueobject.NodeTypeAudio,
+		Title:     "纯音乐",
+		Params: entity.NodeParams{
+			Instruction: "这段说明不应被生成伪字幕。",
+			Audio: &entity.AudioNodeParams{
+				Mode:      valueobject.AudioSourceLocalImport,
+				AlignMode: valueobject.AudioAlignNone,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noneNode := pAfterNone.Nodes[len(pAfterNone.Nodes)-1]
+	if _, _, err := mediaSvc.ImportLocalAudio(ctx, media.ImportLocalAudioInput{
+		ProjectID:  proj.ID,
+		NodeID:     noneNode.ID,
+		SourcePath: wavPath,
+	}); err != nil {
+		t.Fatalf("ImportLocalAudio(align=none) error = %v", err)
+	}
+	timingNone, err := mediaSvc.GetNodeTiming(ctx, proj.ID, noneNode.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if timingNone.Granularity != valueobject.TimingGranularityDurationOnly || len(timingNone.Segments) != 0 {
+		t.Fatalf("align=none expected duration_only empty segments, got %+v", timingNone)
+	}
+
+	pAfterSRTOnly, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: proj.ID,
+		Type:      valueobject.NodeTypeAudio,
+		Title:     "仅字幕导入",
+		Params: entity.NodeParams{
+			Instruction: "备用文案",
+			Audio: &entity.AudioNodeParams{
+				Mode:      valueobject.AudioSourceLocalImport,
+				AlignMode: valueobject.AudioAlignSRTOnly,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srtOnlyNode := pAfterSRTOnly.Nodes[len(pAfterSRTOnly.Nodes)-1]
+	if _, _, err := mediaSvc.ImportLocalAudio(ctx, media.ImportLocalAudioInput{
+		ProjectID:  proj.ID,
+		NodeID:     srtOnlyNode.ID,
+		SourcePath: wavPath,
+	}); !errors.Is(err, valueobject.ErrSubtitleInvalid) {
+		t.Fatalf("align=srt_only without srt err = %v, want SUBTITLE_INVALID", err)
+	}
+}
+
+type blockingTTSProvider struct {
+	started chan struct{}
+}
+
+func (p *blockingTTSProvider) ProviderID() string { return valueobject.TTSProviderEdge }
+
+func (p *blockingTTSProvider) Synthesize(ctx context.Context, _ port.TTSSynthesisRequest) (port.TTSSynthesisResult, error) {
+	close(p.started)
+	<-ctx.Done()
+	return port.TTSSynthesisResult{}, ctx.Err()
+}
+
+func TestMediaServiceCloseCancelsInFlightSynthesisAndReleasesLock(t *testing.T) {
+	ctx := context.Background()
+	blocker := &blockingTTSProvider{started: make(chan struct{})}
+	_, _, wfSvc, mediaSvc, proj := setupMediaTestEnv(t, &fakeAudioInspector{durationMs: 1000}, blocker, nil, &fakeSecrets{keys: map[string]string{}})
+
+	pAfterAudio, err := wfSvc.AddNode(ctx, workflow.AddNodeInput{
+		ProjectID: proj.ID,
+		Type:      valueobject.NodeTypeAudio,
+		Title:     "退出取消测试",
+		Params:    entity.NodeParams{Instruction: "正在合成"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioNode := pAfterAudio.Nodes[len(pAfterAudio.Nodes)-1]
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, synthErr := mediaSvc.SynthesizeAudio(ctx, media.SynthesizeAudioInput{
+			ProjectID: proj.ID,
+			NodeID:    audioNode.ID,
+		})
+		errCh <- synthErr
+	}()
+
+	select {
+	case <-blocker.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("synthesis did not start in time")
+	}
+
+	mediaSvc.Close()
+
+	select {
+	case synthErr := <-errCh:
+		if !errors.Is(synthErr, context.Canceled) {
+			t.Fatalf("SynthesizeAudio err after Close() = %v, want context.Canceled", synthErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SynthesizeAudio did not exit after Close()")
+	}
+	if mediaSvc.HasActiveTasks() {
+		t.Fatal("expected HasActiveTasks() == false after Close()")
+	}
+	// Verify workflow lock was released by mutating node params.
+	if _, err := wfSvc.UpdateNodeParams(ctx, audioNode.ID, audioNode.Title, entity.NodeParams{Instruction: "锁已释放"}, proj.ID); err != nil {
+		t.Fatalf("node lock remained stuck after Close(): %v", err)
 	}
 }

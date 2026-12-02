@@ -16,7 +16,7 @@ var srtTimestampPattern = regexp.MustCompile(`^(\d{1,2}):(\d{2}):(\d{2})[,.](\d{
 func FormatSRT(segments []TimingSegment, fallbackDurationMs int64, fallbackText string) string {
 	cues := segments
 	if len(cues) == 0 && fallbackDurationMs > 0 {
-		label := strings.TrimSpace(fallbackText)
+		label := normalizeSRTCueText(fallbackText)
 		if label == "" {
 			label = "[纯音频]"
 		}
@@ -27,7 +27,7 @@ func FormatSRT(segments []TimingSegment, fallbackDurationMs int64, fallbackText 
 	var b strings.Builder
 	seq := 1
 	for _, seg := range cues {
-		text := strings.TrimSpace(seg.Text)
+		text := normalizeSRTCueText(seg.Text)
 		if text == "" || seg.EndMs <= seg.StartMs {
 			continue
 		}
@@ -39,6 +39,19 @@ func FormatSRT(segments []TimingSegment, fallbackDurationMs int64, fallbackText 
 		seq++
 	}
 	return b.String()
+}
+
+func normalizeSRTCueText(raw string) string {
+	cleaned := strings.ReplaceAll(raw, "\r\n", "\n")
+	cleaned = strings.ReplaceAll(cleaned, "\r", "\n")
+	lines := strings.Split(cleaned, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func formatSRTTimestamp(ms int64) string {

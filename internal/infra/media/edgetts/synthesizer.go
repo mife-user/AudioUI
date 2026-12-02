@@ -157,12 +157,17 @@ func (s *Synthesizer) Synthesize(ctx context.Context, req port.TTSSynthesisReque
 				EndMs:   seg.EndMs + timeOffsetMs,
 			})
 		}
-		if chunkMaxEndMs > 0 {
-			timeOffsetMs += chunkMaxEndMs
-		} else {
-			// Fallback duration estimate for 48kbps MP3 (~6 bytes/ms) if server omitted metadata.
-			timeOffsetMs += written / 6
+		// audio-24khz-48kbitrate-mono-mp3 is 48 kbps CBR (6,000 bytes/s).
+		// Include trailing silence frames emitted after the last boundary event.
+		cbrDurationMs := (written * 1000) / 6000
+		chunkDurationMs := chunkMaxEndMs
+		if cbrDurationMs > chunkDurationMs {
+			chunkDurationMs = cbrDurationMs
 		}
+		if chunkDurationMs <= 0 {
+			chunkDurationMs = written / 6
+		}
+		timeOffsetMs += chunkDurationMs
 	}
 
 	if totalWritten == 0 {
@@ -333,10 +338,27 @@ func buildSSML(req port.TTSSynthesisRequest, text string) (string, error) {
 	pitchStr := fmt.Sprintf("%+dHz", req.PitchHz)
 	volStr := fmt.Sprintf("%+d%%", req.VolumePct)
 
+	escapedLang, err := xmlEscapeString(lang)
+	if err != nil {
+		return "", err
+	}
+	escapedVoice, err := xmlEscapeString(voice)
+	if err != nil {
+		return "", err
+	}
+
 	return fmt.Sprintf(
 		"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='%s'><voice name='%s'><prosody pitch='%s' rate='%s' volume='%s'>%s</prosody></voice></speak>",
-		lang, voice, pitchStr, rateStr, volStr, escaped.String(),
+		escapedLang, escapedVoice, pitchStr, rateStr, volStr, escaped.String(),
 	), nil
+}
+
+func xmlEscapeString(raw string) (string, error) {
+	var buf bytes.Buffer
+	if err := xml.EscapeText(&buf, []byte(raw)); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }
 
 func extractBinaryAudioPayload(frame []byte) ([]byte, bool) {

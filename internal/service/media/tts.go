@@ -85,6 +85,16 @@ func (s *Service) SynthesizeAudio(ctx context.Context, input SynthesizeAudioInpu
 	if s.opts.Workflow == nil || s.opts.Artifacts == nil || s.opts.MediaArtifacts == nil || s.opts.Inspector == nil {
 		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("media service dependencies unavailable")
 	}
+	if s.appCtx != nil {
+		if err := s.appCtx.Err(); err != nil {
+			return entity.Project{}, entity.AssetVersion{}, err
+		}
+	}
+	s.wg.Add(1)
+	defer s.wg.Done()
+	taskCtx, cancelTask := s.bindTaskContext(ctx)
+	defer cancelTask()
+	ctx = taskCtx
 
 	taskID, err := valueobject.NewID(valueobject.MediaTaskIDPrefix)
 	if err != nil {
@@ -299,6 +309,7 @@ func (s *Service) resolveTTSInputs(
 		Format:    aud.Format,
 		Language:  aud.Language,
 		BaseURL:   aud.BaseURL,
+		RuneCount: runeCount,
 	})
 	if err != nil {
 		return resolvedAudioTTSInputs{}, err
@@ -405,15 +416,7 @@ func resolveAudioTextBinding(
 		}
 		return strings.Join(parts, "\n"), truncateSummary(doc.Title), nil
 	default:
-		if binding.ArtifactID == "" {
-			return "", "", nil
-		}
-		_, raw, err := artifactStore.Get(ctx, binding.ArtifactID)
-		if err != nil {
-			return "", "", err
-		}
-		text := strings.TrimSpace(string(raw))
-		return text, truncateSummary(text), nil
+		return "", "", fmt.Errorf("%w: source node type %q narration extraction is not supported", port.ErrNodeKindMismatch, binding.SourceType)
 	}
 }
 

@@ -32,6 +32,30 @@ func (s *Service) ImportLocalAudio(ctx context.Context, input ImportLocalAudioIn
 	if s.opts.Workflow == nil || s.opts.Artifacts == nil || s.opts.MediaArtifacts == nil || s.opts.Inspector == nil {
 		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("media service dependencies unavailable")
 	}
+	projectID := strings.TrimSpace(input.ProjectID)
+	nodeID := strings.TrimSpace(input.NodeID)
+	if projectID == "" || nodeID == "" {
+		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("%w: projectId and nodeId are required", port.ErrInvalidInput)
+	}
+	if err := valueobject.ValidateID(projectID); err != nil {
+		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("%w: projectId: %v", port.ErrInvalidInput, err)
+	}
+	if err := valueobject.ValidateID(nodeID); err != nil {
+		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("%w: nodeId: %v", port.ErrInvalidInput, err)
+	}
+	input.ProjectID = projectID
+	input.NodeID = nodeID
+
+	if s.appCtx != nil {
+		if err := s.appCtx.Err(); err != nil {
+			return entity.Project{}, entity.AssetVersion{}, err
+		}
+	}
+	s.wg.Add(1)
+	defer s.wg.Done()
+	taskCtx, cancelTask := s.bindTaskContext(ctx)
+	defer cancelTask()
+	ctx = taskCtx
 
 	absSource, ext, fileSize, err := s.validateImportMediaPath(input.SourcePath, valueobject.MediaKindAudio, valueobject.MaxImportAudioBytes)
 	if err != nil {
@@ -133,8 +157,12 @@ func (s *Service) ImportLocalAudio(ctx context.Context, input ImportLocalAudioIn
 
 	target := snapshot.InputNodes[len(snapshot.InputNodes)-1]
 	lang := ""
+	alignMode := valueobject.AudioAlignAuto
 	if target.Params.Audio != nil {
 		lang = strings.TrimSpace(target.Params.Audio.Language)
+		if target.Params.Audio.AlignMode != "" {
+			alignMode = target.Params.Audio.AlignMode
+		}
 	}
 
 	var timingManifest valueobject.TimingManifest
@@ -159,6 +187,20 @@ func (s *Service) ImportLocalAudio(ctx context.Context, input ImportLocalAudioIn
 			AlignSource:     valueobject.TimingAlignSRTImport,
 			Language:        lang,
 			Segments:        segments,
+			CreatedAt:       nowUTC(),
+		}
+	} else if alignMode == valueobject.AudioAlignSRTOnly {
+		return entity.Project{}, entity.AssetVersion{}, fmt.Errorf("%w: subtitlePath is required when alignMode is srt_only", valueobject.ErrSubtitleInvalid)
+	} else if alignMode == valueobject.AudioAlignNone {
+		timingManifest = valueobject.TimingManifest{
+			SchemaVersion:   1,
+			Kind:            valueobject.OutputKindTiming,
+			AudioArtifactID: audioArt.ID,
+			DurationMs:      durationMs,
+			Granularity:     valueobject.TimingGranularityDurationOnly,
+			AlignSource:     valueobject.TimingAlignEstimatedProportional,
+			Language:        lang,
+			Segments:        []valueobject.TimingSegment{},
 			CreatedAt:       nowUTC(),
 		}
 	} else {
@@ -224,7 +266,6 @@ func (s *Service) ImportLocalAudio(ctx context.Context, input ImportLocalAudioIn
 		updatedParams = *target.Params.Audio
 	}
 	updatedParams.Mode = valueobject.AudioSourceLocalImport
-	updatedParams.Format = audioFmt
 
 	project, version, err := s.opts.Workflow.CommitNodeAssetVersion(ctx, port.CommitAssetVersionInput{
 		ProjectID:          input.ProjectID,

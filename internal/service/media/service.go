@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +30,9 @@ type Options struct {
 // duration verification, and immutable audio_bundle@1 / timing@1 versioning.
 type Service struct {
 	opts        Options
+	appCtx      context.Context
+	appCancel   context.CancelFunc
+	wg          sync.WaitGroup
 	activeTasks atomic.Int32
 }
 
@@ -34,7 +40,55 @@ func New(opts Options) *Service {
 	if opts.Logf == nil {
 		opts.Logf = func(string, ...any) {}
 	}
-	return &Service{opts: opts}
+	appCtx, appCancel := context.WithCancel(context.Background())
+	if strings.TrimSpace(opts.Layout.DataDir) != "" {
+		cleanStaleAudioTempDirs(filepath.Join(opts.Layout.DataDir, "cache"))
+	}
+	return &Service{
+		opts:      opts,
+		appCtx:    appCtx,
+		appCancel: appCancel,
+	}
+}
+
+// Close cancels in-flight audio synthesis or import operations and waits for
+// task locks and staged temporary directories to clean up.
+func (s *Service) Close() {
+	if s == nil {
+		return
+	}
+	if s.appCancel != nil {
+		s.appCancel()
+	}
+	s.wg.Wait()
+}
+
+func (s *Service) bindTaskContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	taskCtx, cancel := context.WithCancel(ctx)
+	if s.appCtx == nil {
+		return taskCtx, cancel
+	}
+	stop := context.AfterFunc(s.appCtx, cancel)
+	return taskCtx, func() {
+		stop()
+		cancel()
+	}
+}
+
+func cleanStaleAudioTempDirs(cacheRoot string) {
+	entries, err := os.ReadDir(cacheRoot)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".audio-tts-") || strings.HasPrefix(name, ".audio-import-") {
+			_ = os.RemoveAll(filepath.Join(cacheRoot, name))
+		}
+	}
 }
 
 func (s *Service) HasActiveTasks() bool {

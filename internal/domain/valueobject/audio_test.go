@@ -3,6 +3,7 @@ package valueobject
 import (
 	"errors"
 	"math"
+	"net"
 	"strings"
 	"testing"
 )
@@ -77,7 +78,11 @@ func TestAudioTTSValidationRejections(t *testing.T) {
 		{name: "openai http url", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, BaseURL: "http://api.example.com/v1"}, want: ErrAudioParamInvalid},
 		{name: "openai localhost url", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, BaseURL: "https://localhost/v1"}, want: ErrAudioParamInvalid},
 		{name: "openai private ip", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, BaseURL: "https://192.168.1.10/v1"}, want: ErrAudioParamInvalid},
+		{name: "openai cgnat ip", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, BaseURL: "https://100.64.1.1/v1"}, want: ErrAudioParamInvalid},
 		{name: "openai userinfo url", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, BaseURL: "https://user:pass@api.example.com/v1"}, want: ErrAudioParamInvalid},
+		{name: "openai pitch unsupported", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, PitchHz: 10}, want: ErrAudioParamInvalid},
+		{name: "openai volume unsupported", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, VolumePct: -10}, want: ErrAudioParamInvalid},
+		{name: "openai runes exceed 4096", in: AudioTTSInputCheck{Provider: TTSProviderOpenAI, RuneCount: MaxOpenAITTSInputRunes + 1}, want: ErrAudioParamInvalid},
 	}
 	for _, tc := range cases {
 		if _, err := NormalizeAndValidateAudioTTSInput(tc.in); !errors.Is(err, tc.want) {
@@ -90,6 +95,24 @@ func TestAudioTTSValidationRejections(t *testing.T) {
 	}
 	if err := ValidateAudioNodeParams(AudioSourceMode("bad"), "", "", "", 0, 0, 0, "", "", "", ""); !errors.Is(err, ErrAudioParamInvalid) {
 		t.Fatalf("expected invalid mode rejection, got %v", err)
+	}
+	if err := ValidateAudioNodeParams(AudioSourceTTS, TTSProviderEdge, "", DefaultEdgeTTSVoice, 1.0, 0, 0, AudioFormatWAV, "zh-CN", "", ""); !errors.Is(err, ErrAudioParamInvalid) {
+		t.Fatalf("expected edge_tts wav rejection, got %v", err)
+	}
+	if err := ValidateAudioNodeParams(AudioSourceTTS, TTSProviderOpenAI, "tts-1", "alloy", 1.0, 5, 0, AudioFormatMP3, "", "", ""); !errors.Is(err, ErrAudioParamInvalid) {
+		t.Fatalf("expected openai_tts pitchHz rejection, got %v", err)
+	}
+	if err := ValidateAudioNodeParams(AudioSourceTTS, TTSProviderOpenAI, "tts-1", "alloy", 1.0, 0, 0, AudioFormatOGG, "", "", ""); !errors.Is(err, ErrAudioParamInvalid) {
+		t.Fatalf("expected openai_tts ogg rejection, got %v", err)
+	}
+
+	for _, disallowed := range []string{"127.0.0.1", "10.0.0.1", "192.168.1.5", "169.254.169.254", "100.64.0.1", "198.18.0.1", "0.0.0.0", "::1", "::ffff:127.0.0.1"} {
+		if !IsDisallowedAudioEndpointIP(net.ParseIP(disallowed)) {
+			t.Errorf("IsDisallowedAudioEndpointIP(%s) = false, want true", disallowed)
+		}
+	}
+	if IsDisallowedAudioEndpointIP(net.ParseIP("8.8.8.8")) {
+		t.Errorf("IsDisallowedAudioEndpointIP(8.8.8.8) = true, want false")
 	}
 }
 
@@ -125,6 +148,23 @@ func TestSRTFormatParseAndProportionalSegments(t *testing.T) {
 	fallback := FormatSRT(nil, 2500, "")
 	if !strings.Contains(fallback, "[纯音频]") || !strings.Contains(fallback, "00:00:02,500") {
 		t.Fatalf("unexpected fallback SRT:\n%s", fallback)
+	}
+
+	// Ensure multi-paragraph text containing blank lines (\n\n) still roundtrips cleanly through ParseSRT.
+	multiParaSRT := FormatSRT([]TimingSegment{
+		{Index: 0, Text: "第一段\r\n\r\n   \n第二段", StartMs: 0, EndMs: 3000},
+	}, 3000, "")
+	parsedMulti, err := ParseSRT(multiParaSRT, 3000)
+	if err != nil {
+		t.Fatalf("ParseSRT multi-paragraph roundtrip failed: %v\nSRT:\n%s", err, multiParaSRT)
+	}
+	if len(parsedMulti) != 1 || parsedMulti[0].Text != "第一段\n第二段" {
+		t.Fatalf("unexpected parsed multi-paragraph SRT: %+v", parsedMulti)
+	}
+	fallbackMultiSRT := FormatSRT(nil, 2000, "上游文案\n\n节点正文")
+	parsedFallbackMulti, err := ParseSRT(fallbackMultiSRT, 2000)
+	if err != nil || len(parsedFallbackMulti) != 1 || parsedFallbackMulti[0].Text != "上游文案\n节点正文" {
+		t.Fatalf("fallback multi-paragraph roundtrip failed: parsed=%+v err=%v", parsedFallbackMulti, err)
 	}
 
 	// Clamp slight end drift within tolerance

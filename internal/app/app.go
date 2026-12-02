@@ -101,6 +101,7 @@ func Run(cfg Config) int {
 	var agentComponents *agentSetup
 	var runComponents *runSetup
 	var mediaGenComponents *mediaGenSetup
+	var mediaComponents *mediaSetup
 	var mediaGenRef atomic.Pointer[mediagen.Service]
 
 	// Acquire the single-instance lock before project initialization or recovery
@@ -132,6 +133,9 @@ func Run(cfg Config) int {
 			winmsg.Error("AudioUI 运行错误", err.Error())
 		},
 		OnShutdown: func() {
+			if mediaComponents != nil && mediaComponents.service != nil {
+				mediaComponents.service.Close()
+			}
 			if mediaGenComponents != nil && mediaGenComponents.service != nil {
 				mediaGenComponents.service.Close()
 			}
@@ -179,7 +183,7 @@ func Run(cfg Config) int {
 		winmsg.Error("AudioUI 启动失败", "媒体生成初始化失败: "+err.Error())
 		return 1
 	}
-	mediaComponents := newMediaSetup(layout, logger.Zap, secretStore, inspector, workflowSetup.service)
+	mediaComponents = newMediaSetup(layout, logger.Zap, secretStore, inspector, workflowSetup.service)
 	mediaGenRef.Store(mediaGenComponents.service)
 	projectSetup.service.SetRunActiveCheck(func() bool {
 		return runComponents.manager.IsBusy() || mediaGenComponents.service.HasActiveTasks() || mediaComponents.service.HasActiveTasks()
