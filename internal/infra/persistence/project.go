@@ -340,6 +340,16 @@ func validateProject(project entity.Project) error {
 				return fmt.Errorf("%w: node %s image params: %v", ErrInvalidProject, node.ID, err)
 			}
 		}
+		if node.Params.Audio != nil {
+			aud := node.Params.Audio
+			if err := valueobject.ValidateAudioNodeParams(
+				aud.Mode, aud.Provider, aud.Model, aud.Voice,
+				aud.Speed, aud.PitchHz, aud.VolumePct,
+				aud.Format, aud.Language, aud.BaseURL, aud.AlignMode,
+			); err != nil {
+				return fmt.Errorf("%w: node %s audio params: %v", ErrInvalidProject, node.ID, err)
+			}
+		}
 		for _, round := range node.Rounds {
 			if round.N <= 0 {
 				return fmt.Errorf("%w: node %s round number must be positive", ErrInvalidProject, node.ID)

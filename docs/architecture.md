@@ -4,9 +4,9 @@
 
 > **U21～U24 状态**：U21 底部链路收纳、U22 工程作用域目标端原子重连、U23 箭头拖拽与关系浮层均已通过用户验收。U24 已移除旧来源替换 API/实现及顶部连接入口和自动输入关系栏；Go/前端全量测试、类型检查、lint、令牌检查及离线 Wails 构建通过，用户于 2026-11-15 确认 AC-U-63～65 页面验收通过。当前普通新增边只新增输入，已有边只通过目标端重连改接；断开及 Script 固定版本由线身浮层提供，不迁移工作区。
 
-## RM-020 混合视频生成与一键成片目标架构（草案，V1-1/V1-2 已验收，V1-3 后端闭环待验收）
+## RM-020 混合视频生成与一键成片目标架构（草案，V1 已验收，V2-1 后端闭环待验收）
 
-> **状态**：草案（用户已确认 5 项核心架构方向、v6 持久化字段契约及 Seedance 模型参数白名单；`V1-1` 与 `V1-2` 已于 2026-11-29 通过用户验收，分别见 [V1-1 自检证据](dev/evidence/v1-1-multimodal-graph-v6.md) 与 [V1-2 自检证据](dev/evidence/v1-2-media-cas-ffmpeg.md)；`V1-3` `VideoProvider`/Seedance 适配、Windows DPAPI `secrets.dpapi`、`media_tasks` 异步状态机与恢复、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端命令已完成代码与离线自检、**待用户验收**，见 [V1-3 自检证据](dev/evidence/v1-3-seedance-mediagen.md)）。除 `V1-1～V1-3` 后端闭环外，`V1-4` 前端多模态 UI 与 `V2～V4` 音频/合成/分镜模块尚未实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+> **状态**：草案（用户已确认 5 项核心架构方向、v6 持久化字段契约、Seedance 模型白名单及 `V2` 音频/对齐选型；**`V1` 阶段 `V1-1～V1-4` 均已通过用户验收**（分别见 [V1-1](dev/evidence/v1-1-multimodal-graph-v6.md)、[V1-2](dev/evidence/v1-2-media-cas-ffmpeg.md)、[V1-3](dev/evidence/v1-3-seedance-mediagen.md)、[V1-4](dev/evidence/v1-4-multimodal-ui.md)）；`V2-1` `audio` 节点领域契约、`audio_bundle@1`/`timing@1` Schema、`MediaKindSubtitle`/`.srt`、纯 Go `edge-tts`、OpenAI 兼容云端 TTS、本地音频/SRT 导入与 `handler.MediaService` 后端闭环已完成代码与离线自检、**待用户验收**，见 [V2-1 自检证据](dev/evidence/v2-1-audio-tts-contract.md)）。`V2-2`（Whisper CLI / 云端 ASR 对齐器与前端 `AudioNode`）及 `V3～V4` 合成/分镜模块尚未实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 ```text
 presentation  React 画布（新增 image / image_gen / audio / video_gen / video_compose / storyboard 节点视图）
@@ -22,7 +22,7 @@ domain        新增 VideoProvider / ImageProvider / AudioAligner / ComposeVerif
       ↑
 infra         mediagen/seedance（火山方舟 Ark 异步视频适配 + DPAPI 凭据）
               ffmpeg（<exe>/tools/ffmpeg 独立子进程 ffmpeg/ffprobe 抽帧、ebur128 响度审计、混流与 H.264 编码）
-              media/{edgetts,aligner} · agent/mcp（扩展只读质检工具、read_artifact 拒读二进制）
+              media/{edgetts,openaitts,aligner} · agent/mcp（扩展只读质检工具、read_artifact 拒读二进制）
 ```
 
 ## U15/U16 多上游无环图运行与版本引用（U15、U16 已验收）

@@ -10,14 +10,15 @@ import (
 type MediaKind string
 
 const (
-	MediaKindVideo MediaKind = "video"
-	MediaKindAudio MediaKind = "audio"
-	MediaKindImage MediaKind = "image"
+	MediaKindVideo    MediaKind = "video"
+	MediaKindAudio    MediaKind = "audio"
+	MediaKindImage    MediaKind = "image"
+	MediaKindSubtitle MediaKind = "subtitle"
 )
 
 func (k MediaKind) Valid() bool {
 	switch k {
-	case MediaKindVideo, MediaKindAudio, MediaKindImage:
+	case MediaKindVideo, MediaKindAudio, MediaKindImage, MediaKindSubtitle:
 		return true
 	default:
 		return false
@@ -25,7 +26,11 @@ func (k MediaKind) Valid() bool {
 }
 
 // MaxMediaArtifactSize caps single binary media ingestion at 2 GiB.
-const MaxMediaArtifactSize int64 = 2 * 1024 * 1024 * 1024
+const (
+	MaxMediaArtifactSize   int64 = 2 * 1024 * 1024 * 1024
+	MaxImportAudioBytes    int64 = 500 * 1024 * 1024
+	MaxImportSubtitleBytes int64 = 2 * 1024 * 1024
+)
 
 var (
 	ErrMediaKindInvalid = errors.New("MEDIA_KIND_INVALID")
@@ -41,6 +46,9 @@ var mediaKindExtensions = map[MediaKind]map[string]struct{}{
 	},
 	MediaKindImage: {
 		"png": {}, "jpg": {}, "jpeg": {}, "webp": {}, "bmp": {},
+	},
+	MediaKindSubtitle: {
+		"srt": {},
 	},
 }
 
@@ -60,6 +68,7 @@ var mediaMIMETypes = map[string]string{
 	"jpeg": "image/jpeg",
 	"webp": "image/webp",
 	"bmp":  "image/bmp",
+	"srt":  "application/x-subrip",
 }
 
 // NormalizeMediaExtension strips an optional single leading dot and enforces

@@ -183,6 +183,16 @@ func validateParams(params entity.NodeParams) error {
 			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 		}
 	}
+	if params.Audio != nil {
+		aud := params.Audio
+		if err := valueobject.ValidateAudioNodeParams(
+			aud.Mode, aud.Provider, aud.Model, aud.Voice,
+			aud.Speed, aud.PitchHz, aud.VolumePct,
+			aud.Format, aud.Language, aud.BaseURL, aud.AlignMode,
+		); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
+		}
+	}
 	return nil
 }
 

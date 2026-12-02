@@ -27,6 +27,52 @@ export interface AppConfig {
 }
 
 /**
+ * AudioAlignMode records the user's preferred speech alignment strategy for V2-2.
+ */
+export enum AudioAlignMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    AudioAlignAuto = "auto",
+    AudioAlignWhisperCLI = "whisper_cli",
+    AudioAlignCloudASR = "cloud_asr",
+    AudioAlignSRTOnly = "srt_only",
+    AudioAlignNone = "none",
+};
+
+/**
+ * AudioOutputFormat identifies supported audio container extensions.
+ */
+export enum AudioOutputFormat {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    AudioFormatMP3 = "mp3",
+    AudioFormatWAV = "wav",
+    AudioFormatFLAC = "flac",
+    AudioFormatM4A = "m4a",
+    AudioFormatAAC = "aac",
+    AudioFormatOGG = "ogg",
+};
+
+/**
+ * AudioSourceMode distinguishes synthesized TTS audio from locally imported audio files.
+ */
+export enum AudioSourceMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    AudioSourceTTS = "tts",
+    AudioSourceLocalImport = "local_import",
+};
+
+/**
  * EdgeRole identifies the target input slot role on a graph edge.
  */
 export enum EdgeRole {
@@ -45,6 +91,16 @@ export enum EdgeRole {
     EdgeRoleTimelineClip = "timeline_clip",
     EdgeRoleAudioTrack = "audio_track",
 };
+
+/**
+ * EdgeTTSVoiceSpec describes a curated built-in Edge Neural TTS voice.
+ */
+export interface EdgeTTSVoiceSpec {
+    "id": string;
+    "displayName": string;
+    "locale": string;
+    "gender": string;
+}
 
 /**
  * FrameExtractMode selects whether frame extraction targets a timestamp or tail frame.
@@ -141,6 +197,8 @@ export enum OutputKind {
     OutputKindSceneDSL = "scene_dsl",
     OutputKindImageAsset = "image_asset",
     OutputKindVideoAsset = "video_asset",
+    OutputKindAudioBundle = "audio_bundle",
+    OutputKindTiming = "timing",
 };
 
 /**
@@ -242,6 +300,81 @@ export enum SessionState {
     SessionError = "error",
     SessionUnavailable = "unavailable",
 };
+
+/**
+ * TimingAlignSource records how timing@1 timestamps were produced.
+ */
+export enum TimingAlignSource {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    TimingAlignEdgeTTSBoundary = "edge_tts_boundary",
+    TimingAlignWhisperCLI = "whisper_cli",
+    TimingAlignCloudASR = "cloud_asr",
+    TimingAlignSRTImport = "srt_import",
+    TimingAlignSilenceSplit = "silence_split",
+    TimingAlignEstimatedProportional = "estimated_proportional",
+};
+
+/**
+ * TimingBeat records an optional music beat timestamp anchor in milliseconds.
+ */
+export interface TimingBeat {
+    "atMs": number;
+    "strength"?: number;
+}
+
+/**
+ * TimingGranularity describes the finest timestamp resolution available in timing@1.
+ */
+export enum TimingGranularity {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    TimingGranularityWord = "word",
+    TimingGranularitySegment = "segment",
+    TimingGranularityDurationOnly = "duration_only",
+};
+
+/**
+ * TimingManifest is the canonical JSON document stored as a timing@1 artifact.
+ */
+export interface TimingManifest {
+    "schemaVersion": number;
+    "kind": OutputKind;
+    "audioArtifactId": string;
+    "durationMs": number;
+    "granularity": TimingGranularity;
+    "alignSource": TimingAlignSource;
+    "language"?: string;
+    "segments": TimingSegment[] | null;
+    "beats"?: TimingBeat[] | null;
+    "createdAt": string;
+}
+
+/**
+ * TimingSegment records a sentence/cue interval and optional word timestamps.
+ */
+export interface TimingSegment {
+    "index": number;
+    "text": string;
+    "startMs": number;
+    "endMs": number;
+    "words"?: TimingWord[] | null;
+}
+
+/**
+ * TimingWord records a single word-level timestamp within a timing segment.
+ */
+export interface TimingWord {
+    "text": string;
+    "startMs": number;
+    "endMs": number;
+}
 
 export interface TranscriptItem {
     "id": string;

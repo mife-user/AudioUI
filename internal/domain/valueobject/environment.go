@@ -22,6 +22,7 @@ type Layout struct {
 	RuntimeDir   string
 	ToolsDir     string
 	FFmpegDir    string
+	WhisperDir   string
 	SecretsFile  string
 	BackupDir    string
 }

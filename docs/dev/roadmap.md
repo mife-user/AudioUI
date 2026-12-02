@@ -4,7 +4,7 @@
 |---|---|
 | 版本 | 0.1.0 |
 | 状态 | 草案 |
-| 最后更新 | 2026-11-29 |
+| 最后更新 | 2026-12-02 |
 | 适用对象 | 产品、开发、设计 |
 | 关联 | [开发流程](process.md)、[PRD](../prd.md)、[验收标准](../acceptance.md)、[版本管理](../release/versioning.md) |
 
@@ -387,7 +387,7 @@ M2-11A 已验收；M2-11B 工程格式与图领域模型已于 2026-11-06 验收
 | RM-017 | 内置工具读写作用域完整化（同链兄弟节点 / Bash） | 技术债 | P1 | 待定 | 暂存 | M2 用链级 cwd + 节点写白名单 + 协作式门禁；同链兄弟读取与 Bash 写入无法可靠解析；触发：M3 渲染前或出现越界事故 |
 | RM-018 | 候选节点、提示词/Agent 拆分及本地 `script` 输出闭环 | 需求 | P0 | M2 | 已纳入（本地脚本子范围） | 用户已选择纳入 M2-11～13；M2-11A 设计已验收。视频与云端分别保留 RM-020/RM-019，不在本范围。 |
 | RM-019 | 可切换的本地/云端 Agent、工作区与应用 MCP | 需求 | 待评估 | 待定 | 评估 | 需设计运行协议、账户鉴权、文件上传/回传、隔离、断线/取消、留存与用量；触发：用户确认服务范围及排期。 |
-| RM-020 | 视频生成业务流程、视频输出契约与实现方案 | 需求 | 待评估 | 待定 | 评估（方案草案待评审，评审通过后重排/替换原 M3～M4 批次） | 用户于 2026-11-28 确认 5 项核心方向：渐进演进 v5 DAG、Web 帧组件 + FFmpeg 合成与自检闭环、分阶段接入 Seedance 等异步生成节点、配音与时间戳对齐、工作台直接一键出完整成片 MP4；分阶段方案 `V1～V4` 见[混合视频生成工作台方案](../plans/active/video-generation-workbench-plan.md)与 [ADR-032](../decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)，`V1-1`、`V1-2` 已于 2026-11-29 通过用户验收（分别见 `evidence/v1-1-multimodal-graph-v6.md`、`evidence/v1-2-media-cas-ffmpeg.md`）；Seedance 模型白名单已确认，`V1-3` 与 `V1-4` 均已完成代码与离线自检、**待用户验收**（分别见 `evidence/v1-3-seedance-mediagen.md`、`evidence/v1-4-multimodal-ui.md`），`V2～V4` 尚未实现。 |
+| RM-020 | 视频生成业务流程、视频输出契约与实现方案 | 需求 | 待评估 | 待定 | 评估（方案草案持续推进，评审通过后重排/替换原 M3～M4 批次） | 用户于 2026-11-28 确认 5 项核心方向：渐进演进 v5 DAG、Web 帧组件 + FFmpeg 合成与自检闭环、分阶段接入 Seedance 等异步生成节点、配音与时间戳对齐、工作台直接一键出完整成片 MP4；分阶段方案 `V1～V4` 见[混合视频生成工作台方案](../plans/active/video-generation-workbench-plan.md)与 [ADR-032](../decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。**`V1` 阶段（`V1-1～V1-4`）均已通过用户验收**（`V1-1`/`V1-2` 2026-11-29、`V1-3`/`V1-4` 2026-12-02）；2026-12-02 用户确认 `V2` TTS/对齐选型与 `audio_bundle@1`/`timing@1`/`.srt` 双轨契约，`V2-1` 后端闭环已完成代码与离线自检、**待用户验收**（见 `evidence/v2-1-audio-tts-contract.md`）；`V2-2` 及 `V3～V4` 尚未实现。 |
 
 ### 7.7 已关闭条目
 
@@ -513,3 +513,4 @@ M2-11A 已验收；M2-11B 工程格式与图领域模型已于 2026-11-06 验收
 | 2026-11-29 | 按用户指令推进 RM-020 V1-2，流式媒体 CAS、FFmpeg 底座、`RunGuard` 隔离与 `--self-check` 扩展完成离线自检，待用户验收 | 新增媒体领域契约与端口、`MediaArtifactStore` 流式存储与 `meta.json` 索引、`ArtifactStore`/`ReadRunArtifact` 返回 `ARTIFACT_BINARY_NOT_READABLE`、`internal/infra/ffmpeg` 探测/流检查（过滤 `attached_pic`）与原子抽帧、`RunGuard`/工作区/Bash 拒绝 `tools/` 与 `secrets.*`，以及 `system.Service` 与 `--self-check` 扩展（未改 `EnvironmentDTO` 与前端 UI）；Go/MCP/前端门禁、真实 FFmpeg 集成单测、离线 exe 构建与 `--self-check` 实测通过（不替代用户验收，`V1-3` 及后续未开始），详见 `docs/dev/evidence/v1-2-media-cas-ffmpeg.md`。 |
 | 2026-11-29 | 用户确认 RM-020 V1-1、V1-2 验收通过并确认 Seedance 模型参数白名单；完成 V1-3 后端闭环实现与离线自检，待用户验收 | `V1-1` 与 `V1-2` 标记为已完成；确认 Seedance 1.5 Pro（默认）/2.0/2.5/2.5 Flash 与 `ep-*` 白名单及首尾帧 `adaptive` 约束；完成 `VideoProvider`/Seedance 适配、Windows DPAPI `secrets.dpapi`、`media_tasks` 异步状态机与重启恢复、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端命令（通过 `port.MultimodalWorkflow` 保持 `service` 只依赖 `domain`）、Wails TS 绑定及全量门禁/真实 FFmpeg+DPAPI 闭环测试/离线 `wails3 build`（不替代用户验收，`V1-4` 及后续未开始），详见 `docs/dev/evidence/v1-3-seedance-mediagen.md`。 |
 | 2026-11-30 | 完成 RM-020 V1-4 前端多模态 UI 与本地媒体预览闭环代码与离线自检，待用户验收 | 新增受权校验的 `/__audioui__/media` HTTP Range 流中间件、前端 `MediaGenAPI`/`mediaTaskStore`/`workspaceBridge` 任务订阅与关闭防打断、5 槽位 `video_gen` 常驻 Handle/跨槽重连/多模态边版本锁定、右键菜单新增 `image`/`video_gen`、`ImageNode`（本地导入 + 上游抽帧）、`VideoGenNode`（参数约束、确认弹窗、Range 播放器、抽卡切换与尾帧接续）及 `MediaCredentialPanel`（均使用 `tokens.css` 变量）；输出原型 `docs/design/v1-4-multimodal-video-demo.html`；全量前端（34 文件 / 308 项）、Go/MCP 全部单测、绑定生成与离线 `wails3 build` + 隔离 `--self-check` 通过（不替代用户验收，`V1-3`/`V1-4` 均待用户实地验收，`V2～V4` 未开始），详见 `docs/dev/evidence/v1-4-multimodal-ui.md`。 |
+| 2026-12-02 | 用户确认 RM-020 V1-3、V1-4 验收通过并确认 V2 音频/对齐选型；完成 V2-1 音频契约、TTS 与本地导入后端闭环代码与离线自检，待用户验收 | `V1-3` 与 `V1-4` 归档为「已完成」，`V1` 阶段整体验收通过；确认纯 Go `edge-tts` + 本地音频导入 + OpenAI 兼容云端 TTS（DPAPI）及 `V2-2` `<exe>/tools/whisper/` 优先 + 可选云端 ASR + SRT/静音切分兜底选型与 `audio_bundle@1`/`timing@1`/`blob.srt` 双轨契约；实现领域契约与 SRT 纯函数、`DPAPISecretStore` 扩展、`internal/infra/media/{edgetts,openaitts}`、`internal/service/media`、`handler.MediaService`、`/ __audioui__/media` 音频与 `.srt` 流读取、Wails TS 绑定及全量 Go/MCP/前端门禁与离线构建（不替代用户验收，`V2-2` 及 `V3～V4` 未开始），详见 `docs/dev/evidence/v2-1-audio-tts-contract.md`。 |

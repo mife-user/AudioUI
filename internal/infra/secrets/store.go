@@ -271,10 +271,12 @@ func rejectReparseIfExists(dir string) error {
 
 func normalizeProvider(provider string) (string, error) {
 	trimmed := strings.ToLower(strings.TrimSpace(provider))
-	if trimmed != valueobject.ProviderSeedance {
+	switch trimmed {
+	case valueobject.ProviderSeedance, valueobject.TTSProviderOpenAI, valueobject.ASRProviderOpenAI:
+		return trimmed, nil
+	default:
 		return "", fmt.Errorf("%w: unsupported provider %q", port.ErrSecretInvalid, provider)
 	}
-	return trimmed, nil
 }
 
 func validateAPIKey(raw string) (string, error) {

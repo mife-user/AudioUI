@@ -7,10 +7,8 @@ import (
 	"audio-ui/internal/domain/port"
 	"audio-ui/internal/domain/valueobject"
 	"audio-ui/internal/handler"
-	"audio-ui/internal/infra/ffmpeg"
 	"audio-ui/internal/infra/mediagen/seedance"
 	"audio-ui/internal/infra/persistence"
-	"audio-ui/internal/infra/secrets"
 	"audio-ui/internal/service/mediagen"
 	"audio-ui/internal/service/project"
 	"audio-ui/internal/service/workflow"
@@ -27,11 +25,11 @@ func newMediaGenSetup(
 	layout valueobject.Layout,
 	logger *zap.Logger,
 	bus port.MediaTaskEventPublisher,
+	secretStore port.SecretStore,
+	inspector port.MediaInspector,
 	projectService *project.Service,
 	workflowService *workflow.Service,
 ) (*mediaGenSetup, error) {
-	secretStore := secrets.NewDPAPISecretStore(layout.SecretsFile)
-	inspector := ffmpeg.NewInspector(layout.FFmpegDir, layout.DataDir)
 	seedanceProvider := seedance.NewProvider(seedance.Options{
 		Secrets: secretStore,
 	})

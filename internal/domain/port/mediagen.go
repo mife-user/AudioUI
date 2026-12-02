@@ -37,6 +37,7 @@ type CommitAssetVersionInput struct {
 	TaskID             string
 	ManifestArtifactID string
 	UpdateImageParams  *entity.ImageNodeParams
+	UpdateAudioParams  *entity.AudioNodeParams
 }
 
 // CommitFrameChainInput creates an extracted-frame image node and an optional

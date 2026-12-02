@@ -78,6 +78,7 @@ type NodeParams struct {
 	Constraints    *NodeConstraints       `json:"constraints,omitempty"`
 	VideoGen       *VideoGenParams        `json:"videoGen,omitempty"`
 	Image          *ImageNodeParams       `json:"image,omitempty"`
+	Audio          *AudioNodeParams       `json:"audio,omitempty"`
 }
 
 // VideoGenParams holds user-configured generation parameters for a video_gen node.
@@ -98,6 +99,22 @@ type ImageNodeParams struct {
 	ExtractMode valueobject.FrameExtractMode `json:"extractMode,omitempty"`
 	AtMs        int64                        `json:"atMs,omitempty"`
 	Format      valueobject.FrameImageFormat `json:"format,omitempty"`
+}
+
+// AudioNodeParams holds TTS and local import configuration for an audio node.
+type AudioNodeParams struct {
+	Mode        valueobject.AudioSourceMode   `json:"mode,omitempty"`
+	Provider    string                        `json:"provider,omitempty"`
+	Model       string                        `json:"model,omitempty"`
+	Voice       string                        `json:"voice,omitempty"`
+	Speed       float64                       `json:"speed,omitempty"`
+	PitchHz     int                           `json:"pitchHz,omitempty"`
+	VolumePct   int                           `json:"volumePct,omitempty"`
+	Format      valueobject.AudioOutputFormat `json:"format,omitempty"`
+	Language    string                        `json:"language,omitempty"`
+	BaseURL     string                        `json:"baseUrl,omitempty"`
+	AlignMode   valueobject.AudioAlignMode    `json:"alignMode,omitempty"`
+	ExtractBeat bool                          `json:"extractBeat,omitempty"`
 }
 
 // Round is one applied output of a node. Rounds reference immutable
@@ -285,6 +302,10 @@ func (n Node) Clone() Node {
 	if n.Params.Image != nil {
 		img := *n.Params.Image
 		clone.Params.Image = &img
+	}
+	if n.Params.Audio != nil {
+		aud := *n.Params.Audio
+		clone.Params.Audio = &aud
 	}
 	clone.Rounds = append([]Round(nil), n.Rounds...)
 	return clone
