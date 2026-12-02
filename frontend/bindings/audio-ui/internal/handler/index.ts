@@ -3,6 +3,7 @@
 
 import * as AgentService from "./agentservice.js";
 import * as MediaGenService from "./mediagenservice.js";
+import * as MediaService from "./mediaservice.js";
 import * as ProjectService from "./projectservice.js";
 import * as RunService from "./runservice.js";
 import * as SystemService from "./systemservice.js";
@@ -11,6 +12,7 @@ import * as WorkspaceService from "./workspaceservice.js";
 export {
     AgentService,
     MediaGenService,
+    MediaService,
     ProjectService,
     RunService,
     SystemService,
@@ -26,12 +28,16 @@ export type {
     ConnectRequest,
     EnvironmentDTO,
     ExtractVideoFrameRequest,
+    GetNodeTimingRequest,
+    ImportLocalAudioRequest,
     ImportLocalImageRequest,
     LayoutDTO,
     LogEntryDTO,
+    PreviewAudioSynthesisRequest,
     PreviewVideoGenRequest,
     ReconnectTargetRequest,
     SetProviderAPIKeyRequest,
     StartVideoGenRequest,
+    SynthesizeAudioRequest,
     WebView2StatusDTO
 } from "./models.js";

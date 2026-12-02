@@ -3,6 +3,7 @@ module audio-ui
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.14
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/severity1/claude-agent-sdk-go v0.10.0
 	github.com/wailsapp/wails/v3 v3.0.0
@@ -13,7 +14,6 @@ require (
 
 require (
 	github.com/adrg/xdg v0.5.3 // indirect
-	github.com/coder/websocket v1.8.14 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect

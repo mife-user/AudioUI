@@ -14,6 +14,8 @@ var (
 	ErrFFmpegUnavailable  = errors.New("FFMPEG_UNAVAILABLE")
 	ErrMediaProbeFailed   = errors.New("MEDIA_PROBE_FAILED")
 	ErrFrameExtractFailed = errors.New("FRAME_EXTRACT_FAILED")
+	ErrAudioTextEmpty     = errors.New("AUDIO_TEXT_EMPTY")
+	ErrTTSSynthesisFailed = errors.New("TTS_SYNTHESIS_FAILED")
 )
 
 // MediaArtifactStore persists immutable binary media blobs under artifacts/<sha256>/
@@ -54,4 +56,47 @@ type FrameExtractResult struct {
 type MediaInspector interface {
 	Probe(ctx context.Context, inputPath string) (valueobject.MediaStreamInfo, error)
 	ExtractFrame(ctx context.Context, req FrameExtractRequest) (FrameExtractResult, error)
+}
+
+// TTSWordBoundary records one word-level timing event emitted by a TTS backend.
+type TTSWordBoundary struct {
+	Text    string
+	StartMs int64
+	EndMs   int64
+}
+
+// TTSSentenceBoundary records one sentence-level timing event emitted by a TTS backend.
+type TTSSentenceBoundary struct {
+	Text    string
+	StartMs int64
+	EndMs   int64
+}
+
+// TTSSynthesisRequest carries validated synthesis inputs to a TTSProvider.
+type TTSSynthesisRequest struct {
+	TaskID     string
+	Model      string
+	Voice      string
+	Text       string
+	Language   string
+	Speed      float64
+	PitchHz    int
+	VolumePct  int
+	Format     valueobject.AudioOutputFormat
+	BaseURL    string
+	OutputPath string
+}
+
+// TTSSynthesisResult describes the synthesized audio file and optional timing boundaries.
+type TTSSynthesisResult struct {
+	OutputPath string
+	Format     valueobject.AudioOutputFormat
+	Words      []TTSWordBoundary
+	Sentences  []TTSSentenceBoundary
+}
+
+// TTSProvider abstracts speech synthesis engines such as Edge TTS and OpenAI-compatible TTS.
+type TTSProvider interface {
+	ProviderID() string
+	Synthesize(ctx context.Context, req TTSSynthesisRequest) (TTSSynthesisResult, error)
 }

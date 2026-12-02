@@ -83,6 +83,7 @@ func (r *Resolver) Resolve() (valueobject.Layout, error) {
 		RuntimeDir:   filepath.Join(root, "runtime"),
 		ToolsDir:     toolsDir,
 		FFmpegDir:    filepath.Join(toolsDir, "ffmpeg"),
+		WhisperDir:   filepath.Join(toolsDir, "whisper"),
 		SecretsFile:  filepath.Join(dataDir, "secrets.dpapi"),
 		BackupDir:    filepath.Join(dataDir, "backup", "m1"),
 	}, nil

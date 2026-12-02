@@ -51,6 +51,9 @@ func TestResolveFromExecutable(t *testing.T) {
 	if layout.FFmpegDir != filepath.Join(root, "tools", "ffmpeg") {
 		t.Fatalf("FFmpegDir = %q", layout.FFmpegDir)
 	}
+	if layout.WhisperDir != filepath.Join(root, "tools", "whisper") {
+		t.Fatalf("WhisperDir = %q", layout.WhisperDir)
+	}
 	if layout.SecretsFile != filepath.Join(root, "data", "secrets.dpapi") {
 		t.Fatalf("SecretsFile = %q", layout.SecretsFile)
 	}
@@ -144,6 +147,7 @@ func layoutFor(root string) valueobject.Layout {
 		RuntimeDir:   filepath.Join(root, "runtime"),
 		ToolsDir:     filepath.Join(root, "tools"),
 		FFmpegDir:    filepath.Join(root, "tools", "ffmpeg"),
+		WhisperDir:   filepath.Join(root, "tools", "whisper"),
 		SecretsFile:  filepath.Join(dataDir, "secrets.dpapi"),
 		BackupDir:    filepath.Join(dataDir, "backup", "m1"),
 	}

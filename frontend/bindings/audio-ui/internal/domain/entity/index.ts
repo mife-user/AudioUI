@@ -4,6 +4,8 @@
 export type {
     AssetVersion,
     AssetVersionDetail,
+    AudioNodeParams,
+    AudioSynthesisPreview,
     CandidateSource,
     ChainTailFrameResult,
     Edge,

@@ -99,3 +99,37 @@ func TestDPAPISecretStoreRejectsInvalidKeys(t *testing.T) {
 		t.Fatalf("unknown provider err = %v, want SECRET_INVALID", err)
 	}
 }
+
+func TestDPAPISecretStoreMultiProviderCoexistence(t *testing.T) {
+	ctx := context.Background()
+	store := NewDPAPISecretStore(filepath.Join(t.TempDir(), "data", "secrets.dpapi"))
+
+	if _, err := store.SetProviderKey(ctx, valueobject.ProviderSeedance, "ark-key-1111"); err != nil {
+		t.Fatalf("set seedance: %v", err)
+	}
+	if _, err := store.SetProviderKey(ctx, valueobject.TTSProviderOpenAI, "sk-tts-2222"); err != nil {
+		t.Fatalf("set openai_tts: %v", err)
+	}
+	if _, err := store.SetProviderKey(ctx, valueobject.ASRProviderOpenAI, "sk-asr-3333"); err != nil {
+		t.Fatalf("set openai_asr: %v", err)
+	}
+
+	gotTTS, err := store.GetProviderKey(ctx, valueobject.TTSProviderOpenAI)
+	if err != nil || gotTTS != "sk-tts-2222" {
+		t.Fatalf("GetProviderKey(openai_tts) = %q, %v", gotTTS, err)
+	}
+	gotASR, err := store.GetProviderKey(ctx, valueobject.ASRProviderOpenAI)
+	if err != nil || gotASR != "sk-asr-3333" {
+		t.Fatalf("GetProviderKey(openai_asr) = %q, %v", gotASR, err)
+	}
+
+	if err := store.DeleteProviderKey(ctx, valueobject.TTSProviderOpenAI); err != nil {
+		t.Fatalf("delete openai_tts: %v", err)
+	}
+	if _, err := store.GetProviderKey(ctx, valueobject.TTSProviderOpenAI); !errors.Is(err, port.ErrSecretNotConfigured) {
+		t.Fatalf("deleted openai_tts err = %v, want SECRET_NOT_CONFIGURED", err)
+	}
+	if gotSeed, err := store.GetProviderKey(ctx, valueobject.ProviderSeedance); err != nil || gotSeed != "ark-key-1111" {
+		t.Fatalf("seedance should remain intact, got %q, %v", gotSeed, err)
+	}
+}

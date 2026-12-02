@@ -13,6 +13,7 @@ import (
 	"audio-ui/internal/infra/ffmpeg"
 	"audio-ui/internal/infra/logging"
 	"audio-ui/internal/infra/paths"
+	"audio-ui/internal/infra/secrets"
 	"audio-ui/internal/infra/winmsg"
 	"audio-ui/internal/service/mediagen"
 	"audio-ui/internal/service/project"
@@ -100,6 +101,7 @@ func Run(cfg Config) int {
 	var agentComponents *agentSetup
 	var runComponents *runSetup
 	var mediaGenComponents *mediaGenSetup
+	var mediaComponents *mediaSetup
 	var mediaGenRef atomic.Pointer[mediagen.Service]
 
 	// Acquire the single-instance lock before project initialization or recovery
@@ -131,6 +133,9 @@ func Run(cfg Config) int {
 			winmsg.Error("AudioUI 运行错误", err.Error())
 		},
 		OnShutdown: func() {
+			if mediaComponents != nil && mediaComponents.service != nil {
+				mediaComponents.service.Close()
+			}
 			if mediaGenComponents != nil && mediaGenComponents.service != nil {
 				mediaGenComponents.service.Close()
 			}
@@ -170,15 +175,18 @@ func Run(cfg Config) int {
 		winmsg.Error("AudioUI 启动失败", "运行管理初始化失败: "+err.Error())
 		return 1
 	}
-	mediaGenComponents, err = newMediaGenSetup(layout, logger.Zap, bus, projectSetup.service, workflowSetup.service)
+	secretStore := secrets.NewDPAPISecretStore(layout.SecretsFile)
+	inspector := ffmpeg.NewInspector(layout.FFmpegDir, layout.DataDir)
+	mediaGenComponents, err = newMediaGenSetup(layout, logger.Zap, bus, secretStore, inspector, projectSetup.service, workflowSetup.service)
 	if err != nil {
 		logger.Zap.Error("mediagen setup failed", zap.Error(err))
 		winmsg.Error("AudioUI 启动失败", "媒体生成初始化失败: "+err.Error())
 		return 1
 	}
+	mediaComponents = newMediaSetup(layout, logger.Zap, secretStore, inspector, workflowSetup.service)
 	mediaGenRef.Store(mediaGenComponents.service)
 	projectSetup.service.SetRunActiveCheck(func() bool {
-		return runComponents.manager.IsBusy() || mediaGenComponents.service.HasActiveTasks()
+		return runComponents.manager.IsBusy() || mediaGenComponents.service.HasActiveTasks() || mediaComponents.service.HasActiveTasks()
 	})
 	workspaceHandler := handler.NewWorkspaceService(workflowSetup.service, runComponents.manager, workspaceCoordinator)
 
@@ -190,6 +198,7 @@ func Run(cfg Config) int {
 		application.NewService(runComponents.handler),
 		application.NewService(workspaceHandler),
 		application.NewService(mediaGenComponents.handler),
+		application.NewService(mediaComponents.handler),
 	} {
 		app.RegisterService(service)
 	}

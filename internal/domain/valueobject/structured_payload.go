@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 )
 
 var (
@@ -35,6 +36,10 @@ func ValidateStructuredPayload(kind OutputKind, payload []byte) error {
 		return validateImageAssetManifest(object)
 	case OutputKindVideoAsset:
 		return validateVideoAssetManifest(object)
+	case OutputKindAudioBundle:
+		return validateAudioBundleManifest(object)
+	case OutputKindTiming:
+		return validateTimingManifest(object)
 	default:
 		return fmt.Errorf("%w: %q", ErrOutputKindInvalid, kind)
 	}
@@ -181,6 +186,196 @@ func validateVideoAssetManifest(object map[string]any) error {
 	return nil
 }
 
+func validateAudioBundleManifest(object map[string]any) error {
+	if err := requireManifestHeader(object, OutputKindAudioBundle); err != nil {
+		return err
+	}
+	for _, key := range []string{"mediaArtifactId", "timingArtifactId", "srtArtifactId", "format", "mimeType", "createdAt"} {
+		if err := requireNonEmptyStringField(object, key); err != nil {
+			return err
+		}
+	}
+	formatRaw, _ := object["format"].(string)
+	formatVal := AudioOutputFormat(formatRaw)
+	if !formatVal.Valid() || string(formatVal) != formatRaw {
+		return fmt.Errorf("%w: invalid audio format %q", ErrSchemaInvalid, formatRaw)
+	}
+	modeRaw, err := requireNonEmptyStringFieldValue(object, "sourceMode")
+	if err != nil {
+		return err
+	}
+	mode := AudioSourceMode(modeRaw)
+	if !mode.Valid() {
+		return fmt.Errorf("%w: invalid sourceMode %q", ErrSchemaInvalid, modeRaw)
+	}
+	if mode == AudioSourceTTS {
+		if err := requireNonEmptyStringField(object, "provider"); err != nil {
+			return err
+		}
+	}
+	if _, err := requirePositiveInt64Field(object, "durationMs"); err != nil {
+		return err
+	}
+	if _, err := requirePositiveInt64Field(object, "sizeBytes"); err != nil {
+		return err
+	}
+	stream, ok := object["stream"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: stream must be an object", ErrSchemaInvalid)
+	}
+	audio, ok := stream["audio"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: stream.audio must be an object", ErrSchemaInvalid)
+	}
+	if _, err := requireNonNegativeInt64Field(audio, "durationMs"); err != nil {
+		return fmt.Errorf("%w: stream.audio.%v", ErrSchemaInvalid, err)
+	}
+	return nil
+}
+
+func validateTimingManifest(object map[string]any) error {
+	if err := requireManifestHeader(object, OutputKindTiming); err != nil {
+		return err
+	}
+	for _, key := range []string{"audioArtifactId", "createdAt"} {
+		if err := requireNonEmptyStringField(object, key); err != nil {
+			return err
+		}
+	}
+	durationMs, err := requirePositiveInt64Field(object, "durationMs")
+	if err != nil {
+		return err
+	}
+	granRaw, err := requireNonEmptyStringFieldValue(object, "granularity")
+	if err != nil {
+		return err
+	}
+	gran := TimingGranularity(granRaw)
+	if !gran.Valid() {
+		return fmt.Errorf("%w: invalid granularity %q", ErrSchemaInvalid, granRaw)
+	}
+	srcRaw, err := requireNonEmptyStringFieldValue(object, "alignSource")
+	if err != nil {
+		return err
+	}
+	if !TimingAlignSource(srcRaw).Valid() {
+		return fmt.Errorf("%w: invalid alignSource %q", ErrSchemaInvalid, srcRaw)
+	}
+
+	rawSegments, ok := object["segments"].([]any)
+	if !ok {
+		return fmt.Errorf("%w: segments must be an array", ErrSchemaInvalid)
+	}
+	if gran == TimingGranularityDurationOnly && len(rawSegments) != 0 {
+		return fmt.Errorf("%w: segments must be empty for granularity %q", ErrSchemaInvalid, gran)
+	}
+	if gran != TimingGranularityDurationOnly && len(rawSegments) == 0 {
+		return fmt.Errorf("%w: segments must be non-empty for granularity %q", ErrSchemaInvalid, gran)
+	}
+	var prevSegStart int64
+	totalWords := 0
+	for i, item := range rawSegments {
+		seg, ok := item.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: segments[%d] must be an object", ErrSchemaInvalid, i)
+		}
+		idx, err := requireNonNegativeInt64Field(seg, "index")
+		if err != nil || int(idx) != i {
+			return fmt.Errorf("%w: segments[%d].index must equal %d", ErrSchemaInvalid, i, i)
+		}
+		if err := requireNonEmptyStringField(seg, "text"); err != nil {
+			return fmt.Errorf("%w: segments[%d].%v", ErrSchemaInvalid, i, err)
+		}
+		segStart, err := requireNonNegativeInt64Field(seg, "startMs")
+		if err != nil {
+			return fmt.Errorf("%w: segments[%d].%v", ErrSchemaInvalid, i, err)
+		}
+		segEnd, err := requirePositiveInt64Field(seg, "endMs")
+		if err != nil {
+			return fmt.Errorf("%w: segments[%d].%v", ErrSchemaInvalid, i, err)
+		}
+		if segEnd <= segStart || segEnd > durationMs {
+			return fmt.Errorf("%w: segments[%d] interval [%d, %d] out of bounds [0, %d]", ErrSchemaInvalid, i, segStart, segEnd, durationMs)
+		}
+		if i > 0 && segStart < prevSegStart {
+			return fmt.Errorf("%w: segments[%d].startMs %d precedes previous %d", ErrSchemaInvalid, i, segStart, prevSegStart)
+		}
+		prevSegStart = segStart
+
+		if rawWords, hasWords := seg["words"]; hasWords && rawWords != nil {
+			words, ok := rawWords.([]any)
+			if !ok {
+				return fmt.Errorf("%w: segments[%d].words must be an array", ErrSchemaInvalid, i)
+			}
+			totalWords += len(words)
+			var prevWordStart int64
+			for j, wItem := range words {
+				word, ok := wItem.(map[string]any)
+				if !ok {
+					return fmt.Errorf("%w: segments[%d].words[%d] must be an object", ErrSchemaInvalid, i, j)
+				}
+				if err := requireNonEmptyStringField(word, "text"); err != nil {
+					return fmt.Errorf("%w: segments[%d].words[%d].%v", ErrSchemaInvalid, i, j, err)
+				}
+				wStart, err := requireNonNegativeInt64Field(word, "startMs")
+				if err != nil {
+					return fmt.Errorf("%w: segments[%d].words[%d].%v", ErrSchemaInvalid, i, j, err)
+				}
+				wEnd, err := requirePositiveInt64Field(word, "endMs")
+				if err != nil {
+					return fmt.Errorf("%w: segments[%d].words[%d].%v", ErrSchemaInvalid, i, j, err)
+				}
+				if wStart < segStart || wEnd <= wStart || wEnd > segEnd {
+					return fmt.Errorf("%w: segments[%d].words[%d] interval [%d, %d] out of segment [%d, %d]", ErrSchemaInvalid, i, j, wStart, wEnd, segStart, segEnd)
+				}
+				if j > 0 && wStart < prevWordStart {
+					return fmt.Errorf("%w: segments[%d].words[%d].startMs %d precedes previous %d", ErrSchemaInvalid, i, j, wStart, prevWordStart)
+				}
+				prevWordStart = wStart
+			}
+		}
+	}
+	if gran == TimingGranularityWord && totalWords == 0 {
+		return fmt.Errorf("%w: granularity %q requires at least one word boundary", ErrSchemaInvalid, gran)
+	}
+
+	if rawBeats, hasBeats := object["beats"]; hasBeats && rawBeats != nil {
+		beats, ok := rawBeats.([]any)
+		if !ok {
+			return fmt.Errorf("%w: beats must be an array", ErrSchemaInvalid)
+		}
+		var prevBeat int64 = -1
+		for k, bItem := range beats {
+			beat, ok := bItem.(map[string]any)
+			if !ok {
+				return fmt.Errorf("%w: beats[%d] must be an object", ErrSchemaInvalid, k)
+			}
+			atMs, err := requireNonNegativeInt64Field(beat, "atMs")
+			if err != nil {
+				return fmt.Errorf("%w: beats[%d].%v", ErrSchemaInvalid, k, err)
+			}
+			if atMs > durationMs {
+				return fmt.Errorf("%w: beats[%d].atMs %d exceeds durationMs %d", ErrSchemaInvalid, k, atMs, durationMs)
+			}
+			if k > 0 && atMs <= prevBeat {
+				return fmt.Errorf("%w: beats[%d].atMs %d must strictly increase after %d", ErrSchemaInvalid, k, atMs, prevBeat)
+			}
+			if rawStrength, hasStrength := beat["strength"]; hasStrength && rawStrength != nil {
+				num, ok := rawStrength.(json.Number)
+				if !ok {
+					return fmt.Errorf("%w: beats[%d].strength must be a number", ErrSchemaInvalid, k)
+				}
+				val, err := num.Float64()
+				if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || val < 0 {
+					return fmt.Errorf("%w: beats[%d].strength must be a non-negative finite number", ErrSchemaInvalid, k)
+				}
+			}
+			prevBeat = atMs
+		}
+	}
+	return nil
+}
+
 func requireManifestHeader(object map[string]any, expectedKind OutputKind) error {
 	verNum, ok := object["schemaVersion"].(json.Number)
 	if !ok {
@@ -218,6 +413,18 @@ func requirePositiveInt64Field(object map[string]any, key string) (int64, error)
 	val, err := num.Int64()
 	if err != nil || val <= 0 {
 		return 0, fmt.Errorf("%w: %s must be > 0", ErrSchemaInvalid, key)
+	}
+	return val, nil
+}
+
+func requireNonNegativeInt64Field(object map[string]any, key string) (int64, error) {
+	num, ok := object[key].(json.Number)
+	if !ok {
+		return 0, fmt.Errorf("%w: %s must be a number", ErrSchemaInvalid, key)
+	}
+	val, err := num.Int64()
+	if err != nil || val < 0 {
+		return 0, fmt.Errorf("%w: %s must be >= 0", ErrSchemaInvalid, key)
 	}
 	return val, nil
 }

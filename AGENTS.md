@@ -9,7 +9,7 @@ AudioUI 是本地运行的 Windows 绿色版视频内容生产工作台：工程
 - 当前状态：M0、M1 已验收；M2 已于 2026-11-08 通过用户整体验收，整体状态以[路线图](docs/dev/roadmap.md)为准，任务详情见 [M2 阶段手册](docs/plans/stages/M2/m2-workplan.md)。0.3.0 版本与 S6 收口待另行确认。
 - 平台：Windows 11、单 exe、数据只落在 exe 目录。
 - 推进方式：按需求等级 P0 → P1 → P2 与依赖推进；不写开发时间承诺。
-- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 `V1-1`（工程格式 v6 多模态图模型与槽位契约）与 `V1-2`（流式 `MediaArtifactStore`、`<exe>/tools/ffmpeg` 探测/抽帧、`RunGuard` 拒绝 `tools/` 与 `secrets.*` 及 `--self-check` 扩展）**已于 2026-11-29 通过用户验收**（分别见 `docs/dev/evidence/v1-1-multimodal-graph-v6.md`、`docs/dev/evidence/v1-2-media-cas-ffmpeg.md`）；`V1-3`（`VideoProvider`/Seedance 白名单适配、Windows DPAPI `secrets.dpapi`、`media_tasks` 状态机与恢复、`image_asset@1`/`video_asset@1` Manifest 及 `image` 本地导入/抽尾帧接续后端闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-3-seedance-mediagen.md`）；`V1-4`（前端多模态槽位连线、`ImageNode`/`VideoGenNode`、`MediaCredentialPanel` 与本地媒体 `/__audioui__/media` Range 预览闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v1-4-multimodal-ui.md`）；`V2～V4` 尚未实现；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
+- 当前目标：M2 已验收；M2 后、M3 前的工作台优化批次（U1～U7、U10～U25）及 U9 集成验收已通过（U8 按离线能力核对范围完成、WebSearch 未接入、AC-U-18 未验收）；代码质量专项 Q-0～Q-7 均已通过用户验收，专项出口完成；RM-020 [视频工作台方案](docs/plans/active/video-generation-workbench-plan.md) 中 **`V1` 阶段（`V1-1`～`V1-4`）均已通过用户验收**（`V1-1`/`V1-2` 于 2026-11-29 验收，`V1-3`/`V1-4` 于 2026-12-02 验收）；`V2-1`（`audio` 节点契约、`audio_bundle@1`/`timing@1` Schema、`MediaKindSubtitle`/`.srt`、纯 Go `edge-tts`、OpenAI 兼容云端 TTS、本地音频/SRT 导入及 `/__audioui__/media` 音频/字幕读取后端闭环）已完成代码与离线自检、**待用户验收**（见 `docs/dev/evidence/v2-1-audio-tts-contract.md`）；`V2-2` 及 `V3～V4` 尚未实现；RM-019 云端仍待评估。现行 M2 规则及验收事实保留。
 
 ## 开工前必读
 
@@ -43,9 +43,9 @@ main.go                          Wails 入口 + agent-host 模式
 build/                           Wails 构建资产（跟踪）
 internal/agenthost/              Windows stdio 代理、隐藏窗口、Job Object
 internal/domain/{entity,valueobject,event,port}
-internal/service/{project,workflow,run,context,mediagen,system,permission,...}
+internal/service/{project,workflow,run,context,media,mediagen,system,permission,...}
 internal/handler/                Wails 绑定：参数转换与错误映射
-internal/infra/{paths,environment,ffmpeg,logging,winmsg,persistence,secrets,mediagen/seedance,eventbus,audit,workspace}
+internal/infra/{paths,environment,ffmpeg,logging,winmsg,persistence,secrets,media/{edgetts,openaitts},mediagen/seedance,eventbus,audit,workspace}
 internal/infra/agent/{claudecli,mcp}
 internal/app/                    生命周期、窗口、单实例、自检、Agent 组装
 frontend/src/{api,ui,stores,hooks,styles,...}

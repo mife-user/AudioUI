@@ -114,3 +114,23 @@ type ChainTailFrameResult struct {
 	ImageNode     Node    `json:"imageNode"`
 	NextVideoNode *Node   `json:"nextVideoNode,omitempty"`
 }
+
+// AudioSynthesisPreview presents resolved narration text, TTS configuration, and
+// credential presence before executing audio synthesis.
+type AudioSynthesisPreview struct {
+	NodeID               string                        `json:"nodeId"`
+	Provider             string                        `json:"provider"`
+	Model                string                        `json:"model"`
+	Voice                string                        `json:"voice"`
+	Speed                float64                       `json:"speed"`
+	PitchHz              int                           `json:"pitchHz"`
+	VolumePct            int                           `json:"volumePct"`
+	Format               valueobject.AudioOutputFormat `json:"format"`
+	Language             string                        `json:"language"`
+	BaseURL              string                        `json:"baseUrl,omitempty"`
+	Text                 string                        `json:"text"`
+	RuneCount            int                           `json:"runeCount"`
+	RequiresCredential   bool                          `json:"requiresCredential"`
+	CredentialConfigured bool                          `json:"credentialConfigured"`
+	Slots                []VideoGenSlotPreview         `json:"slots"`
+}

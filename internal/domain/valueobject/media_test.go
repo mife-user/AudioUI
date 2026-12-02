@@ -18,6 +18,7 @@ func TestValidateMediaKindExtension(t *testing.T) {
 		{MediaKindAudio, ".FLAC", "flac", "audio/flac"},
 		{MediaKindImage, ".PNG", "png", "image/png"},
 		{MediaKindImage, "jpeg", "jpeg", "image/jpeg"},
+		{MediaKindSubtitle, ".SRT", "srt", "application/x-subrip"},
 	}
 	for _, tc := range validCases {
 		got, err := ValidateMediaKindExtension(tc.kind, tc.ext)
@@ -45,6 +46,7 @@ func TestValidateMediaKindExtension(t *testing.T) {
 		{MediaKindVideo, "png", ErrMediaExtInvalid},
 		{MediaKindImage, "mp4", ErrMediaExtInvalid},
 		{MediaKindAudio, "exe", ErrMediaExtInvalid},
+		{MediaKindSubtitle, "mp3", ErrMediaExtInvalid},
 	}
 	for _, tc := range invalidCases {
 		if _, err := ValidateMediaKindExtension(tc.kind, tc.ext); !errors.Is(err, tc.want) {

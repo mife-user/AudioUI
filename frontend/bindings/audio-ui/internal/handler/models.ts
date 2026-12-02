@@ -70,6 +70,19 @@ export interface ExtractVideoFrameRequest {
     "format": valueobject$0.FrameImageFormat;
 }
 
+export interface GetNodeTimingRequest {
+    "projectId": string;
+    "nodeId": string;
+    "version": number;
+}
+
+export interface ImportLocalAudioRequest {
+    "projectId": string;
+    "nodeId": string;
+    "sourcePath": string;
+    "subtitlePath"?: string;
+}
+
 export interface ImportLocalImageRequest {
     "projectId": string;
     "nodeId": string;
@@ -92,6 +105,12 @@ export interface LogEntryDTO {
     "message": string;
 }
 
+export interface PreviewAudioSynthesisRequest {
+    "projectId": string;
+    "nodeId": string;
+    "selectedEdgeIds"?: string[] | null;
+}
+
 export interface PreviewVideoGenRequest {
     "projectId": string;
     "nodeId": string;
@@ -112,6 +131,12 @@ export interface SetProviderAPIKeyRequest {
 }
 
 export interface StartVideoGenRequest {
+    "projectId": string;
+    "nodeId": string;
+    "selectedEdgeIds"?: string[] | null;
+}
+
+export interface SynthesizeAudioRequest {
     "projectId": string;
     "nodeId": string;
     "selectedEdgeIds"?: string[] | null;

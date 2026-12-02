@@ -15,6 +15,7 @@ const (
 	MediaAssetPrimary    = "primary"
 	MediaAssetFirstThumb = "first_thumb"
 	MediaAssetLastThumb  = "last_thumb"
+	MediaAssetSRT        = "srt"
 )
 
 // ResolveNodeVersionMedia verifies project/node/version ownership and manifest integrity
@@ -51,7 +52,7 @@ func (s *Service) ResolveNodeVersionMedia(
 		target = MediaAssetPrimary
 	}
 	switch target {
-	case MediaAssetPrimary, MediaAssetFirstThumb, MediaAssetLastThumb:
+	case MediaAssetPrimary, MediaAssetFirstThumb, MediaAssetLastThumb, MediaAssetSRT:
 	default:
 		return entity.MediaArtifact{}, "", fmt.Errorf("%w: invalid media asset target %q", port.ErrInvalidInput, assetTarget)
 	}
@@ -105,6 +106,24 @@ func resolveManifestMediaID(detail entity.AssetVersionDetail, target string) (st
 		}
 		if strings.TrimSpace(mediaID) == "" {
 			return "", fmt.Errorf("%w: thumbnail %s unavailable", port.ErrArtifactNotFound, target)
+		}
+		return mediaID, nil
+	case valueobject.OutputKindAudioBundle:
+		var manifest valueobject.AudioBundleManifest
+		if err := json.Unmarshal([]byte(detail.Payload), &manifest); err != nil {
+			return "", fmt.Errorf("%w: %v", port.ErrScriptVersionCorrupt, err)
+		}
+		var mediaID string
+		switch target {
+		case MediaAssetPrimary:
+			mediaID = manifest.MediaArtifactID
+		case MediaAssetSRT:
+			mediaID = manifest.SRTArtifactID
+		default:
+			return "", fmt.Errorf("%w: audio_bundle does not expose %q", port.ErrInvalidInput, target)
+		}
+		if strings.TrimSpace(mediaID) == "" {
+			return "", fmt.Errorf("%w: audio asset %s unavailable", port.ErrArtifactNotFound, target)
 		}
 		return mediaID, nil
 	default:

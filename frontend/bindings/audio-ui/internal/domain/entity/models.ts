@@ -27,6 +27,46 @@ export interface AssetVersionDetail {
     "payload": string;
 }
 
+/**
+ * AudioNodeParams holds TTS and local import configuration for an audio node.
+ */
+export interface AudioNodeParams {
+    "mode"?: valueobject$0.AudioSourceMode;
+    "provider"?: string;
+    "model"?: string;
+    "voice"?: string;
+    "speed"?: number;
+    "pitchHz"?: number;
+    "volumePct"?: number;
+    "format"?: valueobject$0.AudioOutputFormat;
+    "language"?: string;
+    "baseUrl"?: string;
+    "alignMode"?: valueobject$0.AudioAlignMode;
+    "extractBeat"?: boolean;
+}
+
+/**
+ * AudioSynthesisPreview presents resolved narration text, TTS configuration, and
+ * credential presence before executing audio synthesis.
+ */
+export interface AudioSynthesisPreview {
+    "nodeId": string;
+    "provider": string;
+    "model": string;
+    "voice": string;
+    "speed": number;
+    "pitchHz": number;
+    "volumePct": number;
+    "format": valueobject$0.AudioOutputFormat;
+    "language": string;
+    "baseUrl"?: string;
+    "text": string;
+    "runeCount": number;
+    "requiresCredential": boolean;
+    "credentialConfigured": boolean;
+    "slots": VideoGenSlotPreview[] | null;
+}
+
 export interface CandidateSource {
     "topicNodeId": string;
     "round": number;
@@ -197,6 +237,7 @@ export interface NodeParams {
     "constraints"?: NodeConstraints | null;
     "videoGen"?: VideoGenParams | null;
     "image"?: ImageNodeParams | null;
+    "audio"?: AudioNodeParams | null;
 }
 
 export interface NodeSize {

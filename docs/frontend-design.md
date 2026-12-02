@@ -41,7 +41,7 @@
 | 0.2.15 草案 | 2026-11-15 | 记录 U24 实现、自检及 AC-U-63～65 用户页面验收通过 |
 | 0.2.16 草案 | 2026-11-16 | 记录 U9 Vite 开发专用离线集成 fixture 与验收边界；不改变产品页面交互 |
 | 0.2.17 草案 | 2026-11-16 | 记录 U9 用户最终页面验收通过；AC-U-18 仍未验收 |
-| 0.2.18 草案 | 2026-11-30 | 新增 RM-020 `V1-4` 前端多模态 UI 规格（`ImageNode`、`VideoGenNode`、`MediaCredentialPanel`、具名槽位 Handle、跨槽位改接、多模态逐边版本绑定及本地 CAS 流式预览），附单文件原型 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html) |
+| 0.2.18 草案 | 2026-11-30 | 新增 RM-020 `V1-4` 前端多模态 UI 规格（`ImageNode`、`VideoGenNode`、`MediaCredentialPanel`、具名槽位 Handle、跨槽位改接、多模态逐边版本绑定及本地 CAS 流式预览），附单文件原型 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html)（2026-12-02 用户确认验收通过） |
 
 ---
 
@@ -49,7 +49,7 @@
 
 > **目标交互（M2-11～13；M2-12A 已验收，M2-12B 已验收）**：本地候选节点、只构建任务的提示词、独立 Agent 节点与 `script` 输出版本，见 [4.8](#48-m2-11-13-本地脚本工作流设计已验收) 和[单文件演示](design/m2-11-13-local-flow-demo.html)。云端仍待评估。4.7 及之前说明 M2-00～10 旧模型和已验收行为，不代表新目标已交付。
 >
-> **RM-020 视频工作台重定位草案（2026-11-28，V1-4 已起草并待验收）**：用户已确认专攻视频生成的 5 项核心方向，详见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。`V1-4` 多模态节点卡片（`ImageNode`、`VideoGenNode`）、系统抽屉 `MediaCredentialPanel` 与具名槽位 Handle 连线交互已输出单文件原型 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html) 并在下文 4.12 节登记；其余 V2～V4 节点（`storyboard`、`image_gen`、`audio`、`video_compose`）继续保留 `MultimodalPlaceholderNode` 降级呈现，现行已验收 M2/U1～U25 界面规范保持不变。
+> **RM-020 视频工作台重定位草案（2026-11-28，V1-4 已于 2026-12-02 通过用户验收）**：用户已确认专攻视频生成的 5 项核心方向，详见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。`V1-4` 多模态节点卡片（`ImageNode`、`VideoGenNode`）、系统抽屉 `MediaCredentialPanel` 与具名槽位 Handle 连线交互已于 2026-12-02 通过用户验收（单文件原型见 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html) 并在下文 4.12 节登记）；其余 V2～V4 节点（`storyboard`、`image_gen`、`audio`、`video_compose`）继续保留 `MultimodalPlaceholderNode` 降级呈现（`AudioNode` 界面将在 `V2-2` 设计并交付），现行已验收 M2/U1～U25 界面规范保持不变。
 
 AudioUI 是一个桌面端节点图工作台。前端承担三件事：
 
@@ -551,7 +551,7 @@ U21 已删除快捷栏创建入口的前端专属代码；画布右键/键盘创
 
 四角手柄的命中范围和缩放光标及四边缩放保留，尺寸对话框与恢复默认仍可键盘操作；展开、折叠及禁用条件不变。U12 的可见局部手柄是已验收历史基线，U25 只改变其视觉外观而非取消缩放能力；实现、自动化检查、离线 exe 构建及用户页面验收均已完成，见 [U25 自检证据](dev/evidence/u25-selected-node-outline.md)。
 
-### 4.12 RM-020 V1-4 多模态节点、具名槽位与凭据界面（待验收）
+### 4.12 RM-020 V1-4 多模态节点、具名槽位与凭据界面（2026-12-02 已验收）
 
 单文件交互原型见 [`design/v1-4-multimodal-video-demo.html`](design/v1-4-multimodal-video-demo.html)（仅本地模拟数据，不连接工程、Agent 或网络）。
 

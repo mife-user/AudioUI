@@ -23,6 +23,18 @@ func TestValidateStructuredPayload(t *testing.T) {
 	if err := ValidateStructuredPayload(OutputKindVideoAsset, validVideoManifest); err != nil {
 		t.Fatalf("valid video manifest: %v", err)
 	}
+	validTimingManifest := []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"word","alignSource":"edge_tts_boundary","language":"zh-CN","segments":[{"index":0,"text":"你好世界","startMs":0,"endMs":3000,"words":[{"text":"你好","startMs":0,"endMs":1500},{"text":"世界","startMs":1500,"endMs":3000}]}],"beats":[{"atMs":500,"strength":0.8},{"atMs":1500,"strength":0.9}],"createdAt":"2026-12-02T00:00:00Z"}`)
+	if err := ValidateStructuredPayload(OutputKindTiming, validTimingManifest); err != nil {
+		t.Fatalf("valid timing manifest: %v", err)
+	}
+	validDurationOnlyTiming := []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"duration_only","alignSource":"estimated_proportional","segments":[],"createdAt":"2026-12-02T00:00:00Z"}`)
+	if err := ValidateStructuredPayload(OutputKindTiming, validDurationOnlyTiming); err != nil {
+		t.Fatalf("valid duration_only timing manifest: %v", err)
+	}
+	validAudioBundle := []byte(`{"schemaVersion":1,"kind":"audio_bundle","mediaArtifactId":"sha256:aud","timingArtifactId":"sha256:tim","srtArtifactId":"sha256:srt","sourceMode":"tts","provider":"edge_tts","model":"edge-neural","voice":"zh-CN-XiaoxiaoNeural","speed":1,"format":"mp3","mimeType":"audio/mpeg","durationMs":3000,"sizeBytes":12000,"stream":{"formatName":"mp3","durationMs":3000,"sizeBytes":12000,"audio":{"codec":"mp3","sampleRate":24000,"channels":1,"durationMs":3000}},"createdAt":"2026-12-02T00:00:00Z"}`)
+	if err := ValidateStructuredPayload(OutputKindAudioBundle, validAudioBundle); err != nil {
+		t.Fatalf("valid audio_bundle manifest: %v", err)
+	}
 	for _, test := range []struct {
 		kind    OutputKind
 		payload []byte
@@ -34,6 +46,16 @@ func TestValidateStructuredPayload(t *testing.T) {
 		{OutputKindScript, []byte(`{"title":"脚本","scenes":[{"narration":"旁白","duration":1}]} {}`)},
 		{OutputKindImageAsset, []byte(`{"schemaVersion":1,"kind":"image_asset","mediaArtifactId":"sha256:abc","sourceMode":"extract_frame","format":"png","mimeType":"image/png","width":1280,"height":720,"sizeBytes":1024,"createdAt":"2026-11-29T00:00:00Z"}`)},
 		{OutputKindVideoAsset, []byte(`{"schemaVersion":1,"kind":"video_asset","mediaArtifactId":"sha256:def","provider":"seedance"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"word","alignSource":"edge_tts_boundary","segments":[],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"word","alignSource":"edge_tts_boundary","segments":[{"index":0,"text":"缺词锚点","startMs":0,"endMs":1000}],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"duration_only","alignSource":"estimated_proportional","segments":[{"index":0,"text":"不应有段","startMs":0,"endMs":1000}],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"segment","alignSource":"srt_import","segments":[{"index":0,"text":"超界","startMs":0,"endMs":4000}],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"word","alignSource":"edge_tts_boundary","segments":[{"index":0,"text":"越界词","startMs":100,"endMs":1000,"words":[{"text":"词","startMs":50,"endMs":500}]}],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"duration_only","alignSource":"estimated_proportional","segments":[],"beats":[{"atMs":500,"strength":"bad"}],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindTiming, []byte(`{"schemaVersion":1,"kind":"timing","audioArtifactId":"sha256:aud","durationMs":3000,"granularity":"duration_only","alignSource":"estimated_proportional","segments":[],"beats":[{"atMs":500,"strength":-0.5}],"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindAudioBundle, []byte(`{"schemaVersion":1,"kind":"audio_bundle","mediaArtifactId":"sha256:aud","timingArtifactId":"sha256:tim","srtArtifactId":"sha256:srt","sourceMode":"tts","format":"mp3","mimeType":"audio/mpeg","durationMs":3000,"sizeBytes":12000,"stream":{"formatName":"mp3","durationMs":3000,"sizeBytes":12000,"audio":{"codec":"mp3","durationMs":3000}},"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindAudioBundle, []byte(`{"schemaVersion":1,"kind":"audio_bundle","mediaArtifactId":"sha256:aud","timingArtifactId":"sha256:tim","srtArtifactId":"sha256:srt","sourceMode":"local_import","format":"exe","mimeType":"audio/mpeg","durationMs":3000,"sizeBytes":12000,"stream":{"formatName":"mp3","durationMs":3000,"sizeBytes":12000,"audio":{"codec":"mp3","durationMs":3000}},"createdAt":"2026-12-02T00:00:00Z"}`)},
+		{OutputKindAudioBundle, []byte(`{"schemaVersion":1,"kind":"audio_bundle","mediaArtifactId":"sha256:aud","timingArtifactId":"sha256:tim","sourceMode":"local_import","format":"mp3","mimeType":"audio/mpeg","durationMs":3000,"sizeBytes":12000,"stream":{"formatName":"mp3","durationMs":3000,"sizeBytes":12000,"audio":{"codec":"mp3","durationMs":3000}},"createdAt":"2026-12-02T00:00:00Z"}`)},
 	} {
 		if err := ValidateStructuredPayload(test.kind, test.payload); !errors.Is(err, ErrSchemaInvalid) {
 			t.Errorf("ValidateStructuredPayload(%s) error = %v, want SCHEMA_INVALID", test.kind, err)

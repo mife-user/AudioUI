@@ -187,6 +187,11 @@ func (s *Service) CommitNodeAssetVersion(ctx context.Context, input CommitAssetV
 			return entity.Project{}, entity.AssetVersion{}, err
 		}
 	}
+	if input.UpdateAudioParams != nil {
+		if err := validateParams(entity.NodeParams{Audio: input.UpdateAudioParams}); err != nil {
+			return entity.Project{}, entity.AssetVersion{}, err
+		}
+	}
 
 	var savedProject entity.Project
 	var committed entity.AssetVersion
@@ -245,6 +250,10 @@ func (s *Service) CommitNodeAssetVersion(ctx context.Context, input CommitAssetV
 		if input.UpdateImageParams != nil && node.Type == valueobject.NodeTypeImage {
 			imgCopy := *input.UpdateImageParams
 			node.Params.Image = &imgCopy
+		}
+		if input.UpdateAudioParams != nil && node.Type == valueobject.NodeTypeAudio {
+			audCopy := *input.UpdateAudioParams
+			node.Params.Audio = &audCopy
 		}
 
 		if err := validateFinalGraph(&project); err != nil {
@@ -559,6 +568,8 @@ func expectedAssetManifestKind(nodeType valueobject.NodeType) valueobject.Output
 		return valueobject.OutputKindImageAsset
 	case valueobject.NodeTypeVideoGen:
 		return valueobject.OutputKindVideoAsset
+	case valueobject.NodeTypeAudio:
+		return valueobject.OutputKindAudioBundle
 	default:
 		return ""
 	}
