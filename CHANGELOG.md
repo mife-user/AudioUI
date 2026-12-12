@@ -32,6 +32,10 @@ M2 图与提示词（M2-00～10 旧模型已验收；M2-11A 本地脚本目标�
 
 ### Added
 
+- RM-020 `V3-0` 离屏 WebView2 隔离与逐帧确定性技术探针（代码、离线门禁与本机 WebView2 实测完成，2026-12-12，**待用户验收**）：
+  - 新增 `internal/infra/renderer/`（`policy.go`、`probe_types.go`、`probe_assets.go`、`probe_video.go`、`probe_runner.go`、`offscreen_style_{windows,other}.go`、`hide_window_{windows,other}.go`）：实现 `SessionRegistry`（32 字节随机令牌、`crypto/subtle.ConstantTimeCompare` 校验、`ValidateAssetID`、`paths.IsReparsePoint` 重解析点/符号链接防护）、`NewSandboxMiddleware` / `ComposeMiddleware`（依据 Wails 不可伪造 `X-Wails-Window-Name` 实现双向隔离，离屏窗口仅允许 `/__audioui__/renderer/` 并阻断 `/wails/runtime`、`/__audioui__/media` 与根页面，严格 `DefaultStrictCSP` 无 `unsafe-inline`/`unsafe-eval` 阻断外网，支持授权资产 HTTP `Range`/`206` 流式读取）、FFmpeg `testsrc2` H.264 测试视频生成及 `EvaluateProbeReport` Go 侧独立校验；
+  - 扩展 `internal/app/`（`startup.go`、`probe_renderer.go`、`app.go`）：新增 `--probe-renderer` 诊断模式输出 `logs/renderer-probe.json`，并在主 GUI `AssetOptions.Middleware` 外层组合 `NewSandboxMiddleware`；
+  - 本机隔离实测（WebView2 `158.0.4370.61` + FFmpeg `8.1.1`）确认 `Hidden: false` + 屏外 `(-32000,-32000)` + `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` 可避免 Chromium `DeferMediaLoad` 挂起，实现 `direct_url` 加载、双轮乱序 5 帧 Canvas 与 `<video>` `createImageBitmap` 截帧 SHA-256 100% 一致、`canaryHits=0`、同源越权全 `403`、`webview2/` 严格留在 exe 目录；全量 Go（29 非 MCP 包 + MCP 包）、前端（35 文件 / 317 项、`typecheck`、`lint`、`check:tokens`、`build`）及离线 `wails3 build` 通过，详见 `docs/dev/evidence/v3-0-webview2-offscreen-probe.md`。
 - RM-020 `V2-2` 语音强制对齐器、FFmpeg 静音切分与节拍提取、Whisper 探测及前端 `AudioNode` 卡片闭环（代码与离线自检完成，2026-12-02，**待用户验收**）：
   - 扩展 `EnvironmentInfo.Whisper`（`WhisperStatus`）、`AudioNodeParams`（可选 `ASRModel`/`ASRBaseURL` 与安全校验）及 `port.WhisperProbe` / `SpeechAligner` / `AudioSignalProcessor` / `AudioSignalAnalyzer` 端口；
   - 扩展 `internal/infra/ffmpeg`（`TranscodeWAV16kMono` 与流式 8kHz 单声道 PCM16 读取）并新增 `internal/infra/media/aligner`（仅探测 `<exe>/tools/whisper/` 的 `WhisperProbe`/`WhisperCLIAligner`、读取 DPAPI `openai_asr` 并带安全拨号防 SSRF 的 `CloudASRAligner`、流式静音切分与可选节拍/onset 提取的 `SignalAnalyzer`）；

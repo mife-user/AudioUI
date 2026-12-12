@@ -21,6 +21,7 @@ const (
 	modeVersion
 	modeHelp
 	modeSelfCheck
+	modeProbeRenderer
 )
 
 func parseMode(args []string) runMode {
@@ -32,6 +33,8 @@ func parseMode(args []string) runMode {
 			return modeHelp
 		case "--self-check":
 			return modeSelfCheck
+		case "--probe-renderer":
+			return modeProbeRenderer
 		}
 	}
 	return modeGUI
@@ -41,9 +44,10 @@ func printHelp() {
 	fmt.Println("AudioUI")
 	fmt.Println()
 	fmt.Println("用法:")
-	fmt.Println("  audio-ui.exe              启动工作台")
-	fmt.Println("  audio-ui.exe --version, -v 输出版本")
-	fmt.Println("  audio-ui.exe --self-check 无界面环境自检并写入 logs/self-check.json")
+	fmt.Println("  audio-ui.exe                  启动工作台")
+	fmt.Println("  audio-ui.exe --version, -v    输出版本")
+	fmt.Println("  audio-ui.exe --self-check     无界面环境自检并写入 logs/self-check.json")
+	fmt.Println("  audio-ui.exe --probe-renderer 离屏 WebView2 隔离与逐帧确定性探针")
 	fmt.Println()
 	fmt.Println("环境变量:")
 	fmt.Println("  AUDIOUI_HOME          覆盖便携根目录（开发/诊断）")
