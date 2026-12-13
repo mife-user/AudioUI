@@ -14,6 +14,7 @@ import (
 	"audio-ui/internal/infra/logging"
 	"audio-ui/internal/infra/media/aligner"
 	"audio-ui/internal/infra/paths"
+	"audio-ui/internal/infra/renderer"
 	"audio-ui/internal/infra/secrets"
 	"audio-ui/internal/infra/winmsg"
 	"audio-ui/internal/service/mediagen"
@@ -84,6 +85,9 @@ func Run(cfg Config) int {
 	if mode == modeSelfCheck {
 		return runSelfCheckWithTools(context.Background(), layout, cfg.Version, cliProbe, webviewProbe, ffmpegProbe, whisperProbe, logger)
 	}
+	if mode == modeProbeRenderer {
+		return runRendererProbe(context.Background(), layout, cfg.Version, webviewProbe, logger)
+	}
 
 	webviewStatus := webviewProbe.Detect(context.Background())
 	if !webviewStatus.Installed {
@@ -105,6 +109,7 @@ func Run(cfg Config) int {
 	var mediaGenComponents *mediaGenSetup
 	var mediaComponents *mediaSetup
 	var mediaGenRef atomic.Pointer[mediagen.Service]
+	rendererRegistry := renderer.NewSessionRegistry()
 
 	// Acquire the single-instance lock before project initialization or recovery
 	// can mutate run data. SDK CLI version probes may launch this executable too.
@@ -112,8 +117,11 @@ func Run(cfg Config) int {
 		Name:        appName,
 		Description: "本地运行的节点化内容生产工作台",
 		Assets: application.AssetOptions{
-			Handler:    application.AssetFileServerFS(cfg.Assets),
-			Middleware: handler.NewNodeMediaMiddleware(mediaGenRef.Load),
+			Handler: application.AssetFileServerFS(cfg.Assets),
+			Middleware: renderer.ComposeMiddleware(
+				renderer.NewSandboxMiddleware(rendererRegistry),
+				handler.NewNodeMediaMiddleware(mediaGenRef.Load),
+			),
 		},
 		Windows: application.WindowsOptions{
 			WebviewUserDataPath: layout.WebView2Dir,
@@ -248,7 +256,7 @@ func Run(cfg Config) int {
 }
 
 func fatal(mode runMode, title, message string) {
-	if mode == modeSelfCheck {
+	if mode == modeSelfCheck || mode == modeProbeRenderer {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", title, message)
 		return
 	}

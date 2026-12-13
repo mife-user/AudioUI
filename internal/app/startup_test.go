@@ -12,6 +12,9 @@ func TestParseModeRecognizesSDKVersionProbe(t *testing.T) {
 			t.Errorf("parseMode(%q) = %v, want modeVersion", arg, got)
 		}
 	}
+	if got := parseMode([]string{"--probe-renderer"}); got != modeProbeRenderer {
+		t.Errorf("parseMode(--probe-renderer) = %v, want modeProbeRenderer", got)
+	}
 }
 
 func TestSDKVersionProbeReturnsBeforeTouchingApplicationData(t *testing.T) {

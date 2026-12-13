@@ -6,7 +6,7 @@
 
 ## RM-020 混合视频生成与一键成片目标架构（草案，V1 已验收，V2-1/V2-2 待验收）
 
-> **状态**：草案（用户已确认 5 项核心架构方向、v6 持久化字段契约、Seedance 模型白名单及 `V2` 音频/对齐选型；**`V1` 阶段 `V1-1～V1-4` 均已通过用户验收**（分别见 [V1-1](dev/evidence/v1-1-multimodal-graph-v6.md)、[V1-2](dev/evidence/v1-2-media-cas-ffmpeg.md)、[V1-3](dev/evidence/v1-3-seedance-mediagen.md)、[V1-4](dev/evidence/v1-4-multimodal-ui.md)）；`V2-1` 音频契约、纯 Go `edge-tts`、OpenAI 兼容云端 TTS 与本地音频/SRT 导入后端闭环（见 [V2-1 自检证据](dev/evidence/v2-1-audio-tts-contract.md)）及 `V2-2` `<exe>/tools/whisper/` CLI 探测与本地对齐、OpenAI 兼容云端 ASR、FFmpeg 流式 PCM 静音切分与节拍提取、`RealignAudio` 不可变重对齐、三供应商 DPAPI 凭据及前端 `AudioNode` 试听/逐词时间轴闭环（见 [V2-2 自检证据](dev/evidence/v2-2-audio-aligner-ui.md)）均已完成代码与离线自检、**待用户验收**）。`V3～V4` 合成/分镜模块尚未实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
+> **状态**：草案（用户已确认 5 项核心架构方向、v6 持久化字段契约、Seedance 模型白名单及 `V2` 音频/对齐选型；**`V1` 阶段 `V1-1～V1-4` 均已通过用户验收**（分别见 [V1-1](dev/evidence/v1-1-multimodal-graph-v6.md)、[V1-2](dev/evidence/v1-2-media-cas-ffmpeg.md)、[V1-3](dev/evidence/v1-3-seedance-mediagen.md)、[V1-4](dev/evidence/v1-4-multimodal-ui.md)）；`V2-1` 音频契约与 TTS/本地导入后端闭环（见 [V2-1 自检证据](dev/evidence/v2-1-audio-tts-contract.md)）、`V2-2` 语音强制对齐器、节拍提取与前端 `AudioNode` 闭环（见 [V2-2 自检证据](dev/evidence/v2-2-audio-aligner-ui.md)）及 `V3-0` 离屏 WebView2 隔离与逐帧确定性探针（`internal/infra/renderer` + `--probe-renderer`，见 [V3-0 实测证据](dev/evidence/v3-0-webview2-offscreen-probe.md)）均已完成代码、离线自检与本机实测、**待用户验收**）。`V3-1～V4` 合成/分镜模块尚未实现，详细设计见[混合视频生成工作台方案](plans/active/video-generation-workbench-plan.md)与 [ADR-032](decisions.md#adr-032-混合视频生成工作台多模态生成节点web-帧组件合成与自检闭环草案)。
 
 ```text
 presentation  React 画布（新增 image / image_gen / audio / video_gen / video_compose / storyboard 节点视图）
